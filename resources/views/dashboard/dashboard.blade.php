@@ -1,121 +1,99 @@
 @extends('layouts.main')
 
+@section('title', 'Dashboard')
+@section('page', 'dashboard')
+@section('requires_auth', '1')
+
 @section('content')
-    <div class="dashboard-container container my-4">
-        <div class="dashboard-title d-flex justify-content-center align-items-center text-center mt-4">
-            <h3>Welcome <strong style="color:rgba(7, 92, 62);">{{ auth()->user()->name }}</strong> to the dashboard</h3>
+<div class="container" id="dashboard">
+    <div class="page-head d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <h1>Welcome back, <span class="accent" data-user-name>{{ $alcea['demo'] ? '' : auth()->user()?->name }}</span></h1>
+            <p>Here is what needs attention in the kitchen today.</p>
         </div>
-        <div class="dashboard-card-container mt-2">
-            <div class="dashboard-card text-center my-2">
-                <h5>Total Items</h5>
-                <p>{{ $totalItems }} items</p>
-            </div>
-            <div class="dashboard-card text-center my-2">
-                <h5>Low Stock Items</h5>
-                <p>{{ $lowStockItems->count() }} items</p>
-            </div>
-            <div class="dashboard-card text-center my-2">
-                <h5>Recently Updated</h5>
-                <p>{{ $recentUpdatedItems->total() }} items updated recently</p>
-            </div>
+        <button type="button" class="btn-alcea" data-add-item>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2"/></svg>
+            Add item
+        </button>
+    </div>
+
+    {{-- Totals --}}
+    <div class="row g-3">
+        <div class="col-6 col-lg-3">
+            <a class="soft-card stat-card" href="{{ $alcea['links']['inventory'] }}">
+                <span class="stat-icon"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.19.04a.5.5 0 0 0-.38 0L1.25 2.7.5 3v9.71l7.31 2.93a.5.5 0 0 0 .38 0L15.5 12.7V3zM8 1.04 13.83 3.4 8 5.73 2.17 3.4zM1.5 4.14l6 2.4v8.2l-6-2.4zm7 10.6v-8.2l6-2.4v8.2z"/></svg></span>
+                <span><span class="stat-value d-block" id="stat-items">–</span><span class="stat-label">Items in stock</span></span>
+            </a>
         </div>
-        <div class="dashboard-table-container col">
-            <div class="card">
-                <div class="card-header text-center">
-                    <h5>Low Stock Items <strong style="color:rgb(238, 65, 43);">{{ $lowStockItems->count() }}</strong></h5>
-                </div>
-                <div class="card-body">
-                    <table id="lowstockitems" class="table table-borderless">
-                        <thead>
-                            <tr>
-                                <th>Name</th>
-                                <th>Quantity</th>
-                                <th>Reorder Level</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($lowStockItems as $item)
-                                <tr>
-                                    <td>{{ $item->name }} <strong>[ {{ $item->supplier_name }} ]</strong></td>
-                                    <td>{{ $item->quantity }}</td>
-                                    <td>{{ $item->reorder_level }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+        <div class="col-6 col-lg-3">
+            <a class="soft-card stat-card" href="{{ $alcea['links']['inventory'] }}?stock=low">
+                <span class="stat-icon danger"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></svg></span>
+                <span><span class="stat-value d-block" id="stat-low">–</span><span class="stat-label">To reorder</span></span>
+            </a>
         </div>
-        <div class="dashboard-table-container col mt-4">
-            <div class="card">
-                <div class="card-header text-center">
-                    <h5>Recently Updated Items <strong style="color:rgb(238, 65, 43);">{{ $recentUpdatedItems->total() }}</strong></h5>
-                </div>
-                <div class="card-body">
-                    <table id="recentlyupdateditems" class="table table-borderless">
-                        <thead>
-                            <tr>
-                                <th>Name</th>
-                                <th>Done by</th>
-                                <th>Action done</th>
-                                <th>Last Updated</th>
-                            </tr>
-                        </thead>
-                        <tbody id="recent-updated-items">
-                            @foreach ($recentUpdatedItems as $item)
-                                <tr>
-                                    <td>{{ $item->inventory->name }} <strong>[ {{ $item->inventory->supplier_name }} ]</strong></td>
-                                    <td>{{ $item->performed_by }}</td>
-                                    <td>{{ $item->action_type }}</td>
-                                    <td>{{ $item->updated_at->format('d/m/Y') }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                    <div id="pagination-links" class="d-flex justify-content-end align-items-center mt-1 mb-1">
-                        @include("dashboard.partials.recentupdateitems_pagination") {{-- add the pagination links--}}
-                    </div>                   
-                </div>
+        <div class="col-6 col-lg-3">
+            <a class="soft-card stat-card" href="{{ $alcea['links']['inventory'] }}?stock=expiring">
+                <span class="stat-icon amber"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/><path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/></svg></span>
+                <span><span class="stat-value d-block" id="stat-expiring">–</span><span class="stat-label">Expiring in 7 days</span></span>
+            </a>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="soft-card stat-card">
+                <span class="stat-icon"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 11.5a.5.5 0 0 0 .5.5h11.793l-3.147 3.146a.5.5 0 0 0 .708.708l4-4a.5.5 0 0 0 0-.708l-4-4a.5.5 0 0 0-.708.708L13.293 11H1.5a.5.5 0 0 0-.5.5m14-7a.5.5 0 0 1-.5.5H2.707l3.147 3.146a.5.5 0 1 1-.708.708l-4-4a.5.5 0 0 1 0-.708l4-4a.5.5 0 1 1 .708.708L2.707 4H14.5a.5.5 0 0 1 .5.5"/></svg></span>
+                <span><span class="stat-value d-block" id="stat-movements">–</span><span class="stat-label">Movements this week</span></span>
             </div>
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script>
-    $(document).ready(function() {
-    $(document).on('click', '.pagination a', function(event) {
-        event.preventDefault(); // Prevent page reload
-        var page = $(this).attr('href').split('page=')[1]; // Get the page number from the link
+    {{-- Stock by category --}}
+    <div class="soft-card mt-3">
+        <div class="soft-card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <strong class="brand-font">Stock by category</strong>
+                <div id="category-legend" class="small"></div>
+            </div>
+            <div class="split-bar" id="category-bar"></div>
+        </div>
+    </div>
 
-        // Send AJAX request
-        $.ajax({
-            url: '/dashboard?page=' + page, // Correct route for pagination
-            type: 'GET',
-            success: function(response) {
-                var tableBody = $('#recentlyupdateditems tbody');
-                tableBody.empty(); // Clear the current rows
+    <div class="row g-3 mt-0">
+        {{-- Reorder list --}}
+        <div class="col-lg-6">
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>To reorder <span class="tag danger ms-1" id="low-stock-count">–</span></h2>
+                    <a class="small" href="{{ $alcea['links']['inventory'] }}?stock=low">See all</a>
+                </div>
+                <div class="soft-card-body pt-1" id="low-stock-list"><div class="skeleton" style="height:140px"></div></div>
+            </section>
+        </div>
 
-                // Loop through the items and generate new table rows
-                $.each(response.items, function(index, item) {
-                    var row = '<tr>';
-                    row += '<td>' + item.inventory.name + ' <strong>[' + item.inventory.supplier_name + ']</strong></td>';
-                    row += '<td>' + item.performed_by + '</td>';
-                    row += '<td>' + item.action_type + '</td>';
-                    row += '<td>' + new Date(item.updated_at).toLocaleDateString() + '</td>';
-                    row += '</tr>';
+        {{-- Expiring soon --}}
+        <div class="col-lg-6">
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>Expiring soon <span class="tag amber ms-1" id="expiring-count">–</span></h2>
+                    <a class="small" href="{{ $alcea['links']['inventory'] }}?stock=expiring">See all</a>
+                </div>
+                <div class="soft-card-body pt-1" id="expiring-list"><div class="skeleton" style="height:140px"></div></div>
+            </section>
+        </div>
+    </div>
 
-                    tableBody.append(row); // Append each row to the table
-                });
+    {{-- Activity --}}
+    <section class="soft-card mt-3">
+        <div class="soft-card-header">
+            <h2>Recent activity</h2>
+            <span class="item-sub small">Last 7 days</span>
+        </div>
+        <div class="soft-card-body pt-1">
+            <div id="activity-list"><div class="skeleton" style="height:200px"></div></div>
+            <div class="pager mt-2" id="activity-pager"></div>
+        </div>
+    </section>
+</div>
+@endsection
 
-                // Update pagination
-                $('#pagination-links').html(response.pagination_recentupdateitems);
-            },
-            error: function() {
-                alert('Error loading data.');
-            }
-        });
-    });
-});
-
-</script>
+@section('scripts')
+    <script src="/js/dashboard.js"></script>
 @endsection

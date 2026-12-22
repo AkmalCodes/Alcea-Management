@@ -2,35 +2,51 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\Inventory;
 use App\Models\InventoryAction;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __construct(){
-        $this->middleware('auth.guard');
-    }
+    private const ACTIVITY_PER_PAGE = 8;
 
-    public function view(Request $request)
+    /** Dashboard page (shell; the script fills it from data()). */
+    public function view(): View
     {
-        $totalItems = Inventory::count();
-        $lowStockItems = Inventory::whereColumn('quantity', '<', 'reorder_level')->get();
-        $recentUpdatedItems = InventoryAction::where('updated_at', '>=', now()->subDays(7))
-            ->with('inventory', function ($query) {
-                $query->withTrashed(); // retrieves data that has been soft deleted or in other words delted_at <> NULL
-            })->paginate(7);
-
-        // If the request is an AJAX call, return the partial view for pagination
-        if ($request->ajax()) {
-            $recentUpdatedItemsPagination = view('dashboard.partials.recentupdateitems_pagination', compact('recentUpdatedItems'))->render(); // Custom pagination view
-            return response()->json([
-                'items' => $recentUpdatedItems->items(), // Just the items' data front end will handle data
-                'pagination_recentupdateitems' => $recentUpdatedItemsPagination // Cast pagination links to string
-            ]);
-        }
-
-        return view('dashboard.dashboard', compact('totalItems', 'lowStockItems', 'recentUpdatedItems'));
+        return view('dashboard.dashboard');
     }
 
+    public function data(Request $request): JsonResponse
+    {
+        $lowStock = Inventory::lowStock()->orderByRaw('quantity * 1.0 / reorder_level')->get();
+        $expiring = Inventory::expiringSoon()->orderBy('expiration_date')->get();
+
+        $activity = InventoryAction::with('inventory')
+            ->where('created_at', '>=', now()->subDays(7))
+            ->latest()
+            ->paginate(self::ACTIVITY_PER_PAGE);
+
+        return response()->json([
+            'totals' => [
+                'items' => Inventory::count(),
+                'low_stock' => $lowStock->count(),
+                'expiring_soon' => $expiring->count(),
+                'movements_this_week' => $activity->total(),
+            ],
+            'categories' => collect(Inventory::CATEGORIES)
+                ->mapWithKeys(fn ($category) => [$category => Inventory::where('category', $category)->count()]),
+            'low_stock' => $lowStock,
+            'expiring' => $expiring,
+            'activity' => [
+                'items' => $activity->items(),
+                'meta' => [
+                    'current_page' => $activity->currentPage(),
+                    'last_page' => $activity->lastPage(),
+                    'total' => $activity->total(),
+                ],
+            ],
+        ]);
+    }
 }

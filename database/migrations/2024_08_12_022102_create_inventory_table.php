@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::create('inventory', function (Blueprint $table) {
             $table->id();
             $table->string('name');
-            $table->enum('category',['dry','frozen','wet']);
+            $table->enum('category', ['dry', 'frozen', 'wet']);
             $table->text('description')->nullable();
             $table->decimal('quantity', 8, 2);
             $table->string('unit');
@@ -26,6 +26,7 @@ return new class extends Migration
             $table->timestamps();
         });
     }
+
     /**
      * Reverse the migrations.
      */

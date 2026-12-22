@@ -2,188 +2,216 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Inventory; // have to place this first before any other import
-use App\Models\InventoryAction; // have to place this first before any other import
+use App\Http\Requests\InventoryRequest;
+use App\Models\Inventory;
+use App\Models\InventoryAction;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
+    private const PER_PAGE = 10;
 
-    public function __construct()
+    /** Uploaded item photos live here, under public/, so they are served directly. */
+    private const UPLOAD_DIR = 'uploads/items';
+
+    /**
+     * Inventory list. The page itself is a shell; the scripts ask for the rows as JSON
+     * (same URL, AJAX), so filters, search and paging never reload the page.
+     */
+    public function index(Request $request): View|JsonResponse
     {
-        $this->middleware('auth.guard')->only(['view']); // authenticates user before accessing inventory page  // middleware('auth') is used to authenticate the user before accessing any route that requires authentication.  // The middleware will redirect the user to the login page if they are not authenticated.  // The 'auth' middleware is defined in the Kernel.php file located in the app/Http/Kernel.php file.
-    }
-
-    public function view(Request $request)
-    { 
-        $inventoryItemsQuery = Inventory::query(); // dynamic query builder so it can be changed on other lines
-
-        // Category filter (if provided in the request)
-        if ($request->has('category') && $request->category !== 'all') {
-            $inventoryItemsQuery->where('category', $request->category);
+        if (! $request->expectsJson()) {
+            return view('inventory.inventory_view');
         }
 
-        if ($request->has('searchQuery') && !empty($request->searchQuery)) {// Apply search query filter
-            $searchQuery = $request->searchQuery;
-            $inventoryItemsQuery->where('name', 'LIKE', "%{$searchQuery}%");
+        $query = Inventory::query()->orderBy('name');
+
+        $category = strtolower((string) $request->query('category', 'all'));
+        if (in_array($category, Inventory::CATEGORIES, true)) {
+            $query->where('category', $category);
         }
-        // Paginate the filtered query
-        $inventoryItems = $inventoryItemsQuery->paginate(10);
-        
-        if ($request->ajax()) {
-            $paginationView = view('inventory.partials.custom_pagination', compact('inventoryItems'))->render(); // Custom pagination view
-            return response()->json([
-                'items' =>  $inventoryItems->items(), // Render the items view for AJAX
-                'pagination' => $paginationView, // Use custom pagination
-            ]);
+
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            // Escape % and _ so a search for "70%" means the text, not a wildcard.
+            // "!" as the escape character works the same in MySQL and SQLite.
+            $like = '%'.preg_replace('/[!%_]/', '!$0', $search).'%';
+            $query->where(function ($inner) use ($like) {
+                foreach (['name', 'supplier_name', 'storage_location'] as $column) {
+                    $inner->orWhereRaw("$column LIKE ? ESCAPE '!'", [$like]);
+                }
+            });
         }
-        // view to display inventory content
-        return view('inventory.inventory_view',compact('inventoryItems'));
-    }
 
-    public function getItem($id){
-        $item = Inventory::findOrFail($id);
-        return $item;
-    }
+        match ($request->query('stock')) {
+            'low' => $query->lowStock(),
+            'expiring' => $query->expiringSoon(),
+            default => null,
+        };
 
-    public function viewItem($id){
-        // Retrieve the inventory item by its ID
-       $item = $this->getItem($id);
+        $page = $query->paginate(self::PER_PAGE)->withQueryString();
 
-       // Pass the item to the view
-       return view('inventory.inventory_viewitem', compact('item')); // compact gets all fields in item then asociates the data with the fields
-   }
-
-   public function destroy(Request $request, $id)
-    {
-        // Find the item by its ID
-        $item = Inventory::findOrFail($id);
-
-        // Delete the item
-        $item->delete();
-        $username = auth()->user()->name;
-        $this->recordAction($id,  'removed', $username, 'deleted');
-
-        // Return a success message
-        if ($request->expectsJson()) {
-            return response()->json([
-                'status' => 'success',
-                'message' => 'Inventory deleted successfully!',
-            ], 200); // 200 status code indicates that the request was successful
-        } else {
-            return response()->json([
-                'status' => 'failed',
-                'message' => 'Inventory deleted unsuccessful!',
-            ], 500);
-        }
-    }
-
-    public function patch(Request $request, $id)
-    {
-        // Validate the request data
-        $validatedData = $request->validate([
-            'name' => 'required|string|max:255',
-            'category' => 'required|in:dry,frozen,wet',
-            'description' => 'nullable|string',
-            'quantity' => 'required|numeric|min:0',
-            'unit' => 'required|string|max:255',
-            'reorder_level' => 'nullable|numeric|min:0',
-            'storage_location' => 'nullable|string|max:255',
-            'expiration_date' => 'nullable|date',
-            'supplier_name' => 'nullable|string|max:255',
-            'supplier_contact' => 'nullable|string|max:255',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:2048',
+        return response()->json([
+            'items' => $page->items(),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+                'from' => $page->firstItem(),
+                'to' => $page->lastItem(),
+            ],
         ]);
+    }
+
+    /** Item detail page (shell; the script loads the item and its history). */
+    public function show(Inventory $inventory): View
+    {
+        return view('inventory.inventory_viewitem', ['itemId' => $inventory->id]);
+    }
+
+    /** One item plus its stock history, newest first. Used by the edit form and the detail page. */
+    public function data(Inventory $inventory): JsonResponse
+    {
+        return response()->json([
+            'item' => $inventory,
+            'history' => $inventory->actions()->latest()->limit(50)->get(),
+        ]);
+    }
+
+    public function store(InventoryRequest $request): JsonResponse
+    {
+        $data = $this->withoutFileFields($request->validated());
 
         if ($request->hasFile('image')) {
-            $imageName = time().'.'.$request->image->extension();
-            $request->image->move(public_path('images'), $imageName);
-            $validatedData['image'] = 'images/'.$imageName;
+            $data['image'] = $this->storeImage($request->file('image'));
         }
 
-        // Find the existing inventory item by ID
-        $inventory = Inventory::findOrFail($id);
-        $oldQuantity = $inventory->quantity;
+        $item = DB::transaction(function () use ($data, $request) {
+            $item = Inventory::create($data);
+            $this->recordAction($item, 'added', $item->quantity, 'New item', $request);
 
-        // Update the inventory item with the validated data
-        $inventory->update($validatedData);
-        $username = auth()->user()->name;
+            return $item;
+        });
 
-        if($validatedData['quantity'] > $oldQuantity){
-            $this->recordAction($id, 'update', $username, 'added quantity');
-        }
-
-        if($validatedData['quantity'] < $oldQuantity){
-            $this->recordAction($id, 'update', $username, 'reduced quantity');
-        }
-
-        // Check if the request expects a JSON response
-        if ($request->expectsJson()) {
-            return response()->json([
-                'status' => 'success',
-                'message' => 'Inventory item updated successfully!',
-                'data' => $inventory // Optionally return the updated inventory item
-            ]);
-        }else {
-            return response()->json([
-                'status' => 'failed',
-                'message' => 'Inventory iten update unsuccessful!',
-            ], 500);
-        }
+        return response()->json([
+            'message' => "{$item->name} added to inventory.",
+            'item' => $item->fresh(),
+        ], 201);
     }
 
-    public function store(Request $request)
+    public function update(InventoryRequest $request, Inventory $inventory): JsonResponse
     {
-        // Validate the request data
-        $validatedData = $request->validate([
-            'name' => 'required|string|max:255',
-            'category' => 'required|in:dry,frozen,wet',
-            'description' => 'nullable|string',
-            'quantity' => 'required|numeric|min:0',
-            'unit' => 'required|string|max:255',
-            'reorder_level' => 'nullable|numeric|min:0',
-            'storage_location' => 'nullable|string|max:255',
-            'expiration_date' => 'nullable|date',
-            'supplier_name' => 'nullable|string|max:255',   
-            'supplier_contact' => 'nullable|string|max:255',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:2048',
-        ]);
-        // Handle image upload if present
+        $data = $this->withoutFileFields($request->validated());
+        $oldImage = $inventory->image;
+
         if ($request->hasFile('image')) {
-            $imageName = time().'.'.$request->image->extension();
-            $request->image->move(public_path('images'), $imageName);
-            $validatedData['image'] = 'images/'.$imageName;
+            $data['image'] = $this->storeImage($request->file('image'));
+        } elseif ($request->boolean('remove_image')) {
+            $data['image'] = null;
         }
-        // Create a new inventory item
-        $inventory = Inventory::create($validatedData);
-        $id = $inventory->id;  // Get the created inventory ID
-        $username = auth()->user()->name;
 
-        // Call the recordAction function to log the inventory action
-        $this->recordAction($id, 'added', $username, 'initial transaction');
+        DB::transaction(function () use ($inventory, $data, $request) {
+            $oldQuantity = $inventory->quantity;
+            $inventory->update($data);
 
-        // Check if the request expects a JSON response (like when sent via AJAX)
-        if ($request->expectsJson()) {
-            return response()->json([
-                'status' => 'success',
-                'message' => 'Inventory item added successfully!',
-                'inventory' => $inventory
-            ], 201); // 201 status code indicates that a resource was successfully created
-        }else{
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Failed to add inventory item.',
-            ], 500);    
+            // Before: this wrote action_type "update", which the table does not allow, so every
+            // quantity change from the edit form failed. "adjusted" + the real difference instead.
+            $difference = round($inventory->quantity - $oldQuantity, 2);
+            if ($difference != 0) {
+                $this->recordAction($inventory, 'adjusted', $difference, 'Edited stock count', $request);
+            }
+        });
+
+        if (array_key_exists('image', $data) && $oldImage && $oldImage !== $inventory->image) {
+            $this->deleteImage($oldImage);
         }
+
+        return response()->json([
+            'message' => "{$inventory->name} updated.",
+            'item' => $inventory->fresh(),
+        ]);
     }
 
-    public function recordAction($id,$action,$user,$reasonofaction){
+    /** Quick stock movement from the + / − buttons: received a delivery, used some, wasted some. */
+    public function adjust(Request $request, Inventory $inventory): JsonResponse
+    {
+        $validated = $request->validate([
+            'change' => ['required', 'numeric', 'not_in:0', 'min:-999999', 'max:999999'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $change = round((float) $validated['change'], 2);
+        if ($inventory->quantity + $change < 0) {
+            return response()->json([
+                'message' => "Only {$inventory->quantity} {$inventory->unit} in stock.",
+                'errors' => ['change' => ["Only {$inventory->quantity} {$inventory->unit} in stock."]],
+            ], 422);
+        }
+
+        DB::transaction(function () use ($inventory, $change, $validated, $request) {
+            $inventory->update(['quantity' => $inventory->quantity + $change]);
+            $reason = $validated['reason'] ?? ($change > 0 ? 'Stock received' : 'Stock used');
+            $this->recordAction($inventory, 'adjusted', $change, $reason, $request);
+        });
+
+        return response()->json([
+            'message' => sprintf('%s: %s%s %s.', $inventory->name, $change > 0 ? '+' : '', $change, $inventory->unit),
+            'item' => $inventory->fresh(),
+        ]);
+    }
+
+    /** Soft delete: the item disappears from the list but its history stays on the dashboard. */
+    public function destroy(Request $request, Inventory $inventory): JsonResponse
+    {
+        DB::transaction(function () use ($inventory, $request) {
+            $this->recordAction($inventory, 'removed', -$inventory->quantity, 'Item deleted', $request);
+            $inventory->delete();
+        });
+
+        return response()->json(['message' => "{$inventory->name} deleted."]);
+    }
+
+    private function recordAction(Inventory $item, string $type, float $change, string $reason, Request $request): void
+    {
         InventoryAction::create([
-            'inventory_id' => $id,
-            'action_type' => $action,
-            'performed_by' => $user,
-            'reason_for_action' => $reasonofaction,
+            'inventory_id' => $item->id,
+            'action_type' => $type,
+            'quantity_changed' => $change,
+            'reason_for_action' => $reason,
+            'performed_by' => $request->user()?->name,
         ]);
     }
 
+    private function withoutFileFields(array $data): array
+    {
+        unset($data['image'], $data['remove_image']);
+        $data['reorder_level'] ??= 0;
+
+        return $data;
+    }
+
+    private function storeImage(UploadedFile $file): string
+    {
+        File::ensureDirectoryExists(public_path(self::UPLOAD_DIR));
+        // Random name: time() alone clashed when two photos were saved in the same second.
+        $name = Str::random(20).'.'.$file->extension();
+        $file->move(public_path(self::UPLOAD_DIR), $name);
+
+        return self::UPLOAD_DIR.'/'.$name;
+    }
+
+    private function deleteImage(string $path): void
+    {
+        // Only ever delete inside the upload folder.
+        if (str_starts_with($path, self::UPLOAD_DIR.'/')) {
+            File::delete(public_path($path));
+        }
+    }
 }

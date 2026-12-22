@@ -1,44 +1,93 @@
 @extends('layouts.main')
 
+@section('title', 'Kitchen inventory')
+@section('page', 'home')
+
 @section('content')
-    <div class="container-fluid">
-        <h3>
-            Lorem ipsum dolor sit amet, consectetur adipiscing elit. Pellentesque hendrerit dignissim sem. Maecenas finibus
-            volutpat risus eget elementum. Pellentesque convallis tellus vitae velit luctus lobortis. Etiam eleifend aliquet
-            lobortis. Ut massa purus, dapibus sed laoreet at, consectetur a ante. Sed sollicitudin porta ultrices. Quisque
-            dapibus volutpat justo, eget cursus purus dignissim at. Aenean orci nunc, aliquet eu quam ac, molestie placerat
-            nibh. Praesent non eros ac quam finibus accumsan.
+<section class="hero">
+    <div class="container">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-6">
+                <span class="tag mb-3">For chefs, baristas and kitchen managers</span>
+                <h1>Know what's on your shelves <span class="accent">before service starts.</span></h1>
+                <p class="lead mt-3">Alcea keeps every station's stock in one place: what you have, what to reorder,
+                    what expires this week, and who moved what.</p>
+                <div class="d-flex flex-wrap gap-2 mt-4">
+                    <span data-show="out" class="d-inline-flex gap-2 flex-wrap">
+                        <button type="button" class="btn-alcea" data-fill-demo>Try the demo account</button>
+                        <button type="button" class="btn-alcea-outline" data-open="register-sheet">Create an account</button>
+                    </span>
+                    <a data-show="in" class="btn-alcea" href="{{ $alcea['links']['dashboard'] }}">Open dashboard</a>
+                    <a data-show="in" class="btn-alcea-outline" href="{{ $alcea['links']['inventory'] }}">Go to inventory</a>
+                </div>
+                <p class="form-hint mt-3" data-show="out">Demo login: <code>demo@alcea.test</code> / <code>password</code></p>
+            </div>
 
-            Ut venenatis ipsum ac nisl tincidunt, sagittis elementum velit faucibus. Mauris gravida enim volutpat, cursus
-            dui in, efficitur odio. Etiam a suscipit mauris. Fusce vehicula sapien sit amet nulla tincidunt eleifend.
-            Vivamus convallis eros nec magna placerat hendrerit. Nullam elementum turpis sed purus tempus, condimentum
-            sollicitudin enim efficitur. Vestibulum consequat libero ipsum, vitae elementum massa placerat a. Etiam eget
-            risus non orci viverra pulvinar. Orci varius natoque penatibus et magnis dis parturient montes, nascetur
-            ridiculus mus. Duis lorem justo, bibendum id ultricies sollicitudin, interdum sit amet urna. Aenean maximus non
-            enim a bibendum. Morbi vehicula porta sapien, eget dictum mi porta at.
-
-            Ut tempus quam interdum sagittis tincidunt. Aliquam nec imperdiet urna, eget auctor mauris. Curabitur id
-            hendrerit eros. Maecenas eu ex ante. Cras non imperdiet arcu, eu finibus sapien. Duis facilisis risus non est
-            pellentesque placerat. Donec consectetur ac libero vel elementum. Donec aliquam sagittis leo, nec aliquet urna
-            elementum ut. Quisque semper magna vel tincidunt aliquam. Donec ut nibh ut tortor finibus tristique. Donec
-            auctor urna erat, in commodo eros aliquet non. Praesent ut enim condimentum, vulputate dolor ac, rutrum dui.
-            Suspendisse urna neque, commodo ac lacinia sit amet, mattis sed lorem. Duis placerat ante nec lorem aliquet
-            eleifend.
-
-            Integer placerat lacus ex. Quisque sed imperdiet purus, vel sollicitudin mauris. Integer maximus leo quis diam
-            vulputate, a faucibus justo malesuada. Nam eu porttitor neque. Donec bibendum non lacus sed sodales. Suspendisse
-            id viverra eros. Curabitur fermentum quam ac auctor volutpat. Donec sit amet dui pellentesque, commodo enim at,
-            posuere felis. Ut commodo, libero sed lobortis faucibus, leo tortor aliquam enim, ac eleifend lacus ex eget
-            lacus. Ut eu nulla vel purus pellentesque blandit a sit amet sapien. Donec varius, felis sed porttitor varius,
-            sem ligula congue erat, sit amet faucibus dui nulla ut nulla. Nunc ut venenatis ligula. Cras laoreet congue
-            vulputate. Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia curae; Vivamus
-            interdum, odio at suscipit ornare, nisi tellus varius enim, nec rutrum mi ex ut nunc. Integer malesuada lacinia
-            rutrum.
-
-            Sed pellentesque fringilla metus, non pulvinar velit feugiat rhoncus. Quisque vitae lorem vitae tortor imperdiet
-            tempor. In sed velit at ex luctus semper rhoncus vitae quam. Cras quis orci lorem. Integer non mauris
-            sollicitudin, tincidunt nulla ac, condimentum massa. Fusce efficitur nisi id ipsum suscipit, sit amet fermentum
-            mauris fermentum. Duis faucibus orci ut urna eleifend iaculis.
-        </h3>
+            <div class="col-lg-6">
+                {{-- A static preview of the inventory list, so the page shows what the app does. --}}
+                <div class="soft-card hero-art" aria-hidden="true">
+                    <div class="d-flex justify-content-between align-items-center px-1 pb-2">
+                        <strong class="brand-font">Today's stock</strong>
+                        <span class="tag danger">3 to reorder</span>
+                    </div>
+                    <div class="mini-row">
+                        <img class="item-thumb" src="/img/items/dry.svg" alt="">
+                        <div class="flex-grow-1"><div class="item-name">Arabica Beans</div><div class="item-sub">Dry store, shelf A</div></div>
+                        <span class="qty">12 <small>kg</small></span>
+                    </div>
+                    <div class="mini-row">
+                        <img class="item-thumb" src="/img/items/wet.svg" alt="">
+                        <div class="flex-grow-1"><div class="item-name">Oat Milk</div><div class="item-sub">Bar chiller · <span class="tag danger">Low stock</span></div></div>
+                        <span class="qty">4 <small>liters</small></span>
+                    </div>
+                    <div class="mini-row">
+                        <img class="item-thumb" src="/img/items/wet.svg" alt="">
+                        <div class="flex-grow-1"><div class="item-name">Fresh Milk</div><div class="item-sub">Bar chiller · <span class="tag amber">Expiring</span></div></div>
+                        <span class="qty">18 <small>liters</small></span>
+                    </div>
+                    <div class="mini-row">
+                        <img class="item-thumb" src="/img/items/frozen.svg" alt="">
+                        <div class="flex-grow-1"><div class="item-name">Croissant Dough</div><div class="item-sub">Freezer 1</div></div>
+                        <span class="qty">40 <small>pcs</small></span>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
+</section>
+
+<section class="pb-4">
+    <div class="container">
+        <div class="row g-3">
+            <div class="col-md-6 col-lg-3">
+                <div class="soft-card feature">
+                    <span class="stat-icon"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 1.5A.5.5 0 0 1 .5 1H2a.5.5 0 0 1 .485.379L2.89 3H14.5a.5.5 0 0 1 .491.592l-1.5 8A.5.5 0 0 1 13 12H4a.5.5 0 0 1-.491-.408L2.01 3.607 1.61 2H.5a.5.5 0 0 1-.5-.5M5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4m7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4"/></svg></span>
+                    <h3>Stock at a glance</h3>
+                    <p>Search, filter by dry, wet or frozen, and see every item's level on one screen.</p>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="soft-card feature">
+                    <span class="stat-icon danger"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/></svg></span>
+                    <h3>Reorder alerts</h3>
+                    <p>Set a reorder level per item. Anything at or below it lands on the reorder list.</p>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="soft-card feature">
+                    <span class="stat-icon amber"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/><path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/></svg></span>
+                    <h3>Expiry tracking</h3>
+                    <p>Items expiring within 7 days are flagged, so milk and cream get used first.</p>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="soft-card feature">
+                    <span class="stat-icon"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.515 1.019A7 7 0 0 0 8 1V0a8 8 0 0 1 .589.022zm2.004.45a7 7 0 0 0-.985-.299l.219-.976q.576.129 1.126.342zm1.37.71a7 7 0 0 0-.439-.27l.493-.87a8 8 0 0 1 .979.654l-.615.789a7 7 0 0 0-.418-.302zM8 1a7 7 0 1 0 4.95 11.95l.707.707A8.001 8.001 0 1 1 8 0z"/><path d="M7.5 3a.5.5 0 0 1 .5.5v5.21l3.248 1.856a.5.5 0 0 1-.496.868l-3.5-2A.5.5 0 0 1 7 9V3.5a.5.5 0 0 1 .5-.5"/></svg></span>
+                    <h3>Full stock history</h3>
+                    <p>Every delivery, use and wastage is logged with who did it and why.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
 @endsection

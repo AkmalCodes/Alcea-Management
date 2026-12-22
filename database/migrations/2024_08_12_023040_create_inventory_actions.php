@@ -16,7 +16,7 @@ return new class extends Migration
             $table->foreignId('inventory_id')->constrained('inventory');
             $table->enum('action_type', ['added', 'removed', 'adjusted']);
             $table->string('performed_by')->nullable();
-            $table->decimal('quantity_changed',8,2)->nullable()->default(null);
+            $table->decimal('quantity_changed', 8, 2)->nullable()->default(null);
             $table->string('reason_for_action')->nullable();
             $table->timestamps();
         });

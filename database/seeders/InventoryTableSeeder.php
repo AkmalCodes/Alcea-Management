@@ -2,63 +2,52 @@
 
 namespace Database\Seeders;
 
+use App\Models\Inventory;
+use App\Models\InventoryAction;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class InventoryTableSeeder extends Seeder
 {
     /**
-     * Run the database seeds.
-     *
-     * @return void
+     * Seed the sample café stock and a week of stock movements.
      */
-    public function run()
+    public function run(): void
     {
-        DB::table('inventory')->insert([
-            [
-                'name' => 'Sugar',
-                'category' => 'Dry',
-                'description' => 'Granulated white sugar',
-                'quantity' => 5.00,
-                'unit' => 'kg',
-                'reorder_level' => 1.00,
-                'storage_location' => 'Pantry',
-                'expiration_date' => '2025-08-01',
-                'supplier_name' => 'Sweet Supplies Co.',
-                'supplier_contact' => '+60123456789',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'name' => 'Chicken Breast',
-                'category' => 'Frozen',
-                'description' => 'Boneless chicken breast',
-                'quantity' => 10.00,
-                'unit' => 'pieces',
-                'reorder_level' => 5.00,
-                'storage_location' => 'Freezer',
-                'expiration_date' => '2024-09-01',
-                'supplier_name' => 'ABC Poultry',
-                'supplier_contact' => '+60123456789',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'name' => 'Milk',
-                'category' => 'Wet',
-                'description' => 'Fresh cow milk',
-                'quantity' => 10.00,
-                'unit' => 'liters',
-                'reorder_level' => 2.00,
-                'storage_location' => 'Refrigerator',
-                'expiration_date' => '2024-08-20',
-                'supplier_name' => 'Dairy Best',
-                'supplier_contact' => '+60123456789',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
+        $items = require __DIR__.'/data/inventory.php';
+        $actions = require __DIR__.'/data/actions.php';
+
+        foreach ($items as $row) {
+            $daysToExpiry = $row['expires_in_days'];
+            unset($row['expires_in_days']);
+            $row['expiration_date'] = $daysToExpiry === null ? null : now()->addDays($daysToExpiry)->toDateString();
+
+            $item = Inventory::create($row);
+
+            // Opening stock = current quantity minus every later movement, so the history adds up.
+            $itemMovements = array_filter($actions, fn ($action) => $action['item'] === $row['name']);
+            $netChange = array_sum(array_column($itemMovements, 'change'));
+
+            $this->log($item, 'added', $row['quantity'] - $netChange, 'Opening stock count', 'Daniel', now()->subDays(9));
+        }
+
+        foreach ($actions as $action) {
+            $item = Inventory::where('name', $action['item'])->firstOrFail();
+            $when = now()->subDays($action['days_ago'])->subMinutes(30 * (1 + $action['days_ago']));
+            $this->log($item, 'adjusted', $action['change'], $action['reason'], $action['by'], $when);
+        }
+    }
+
+    private function log(Inventory $item, string $type, float $change, string $reason, string $by, $when): void
+    {
+        $action = new InventoryAction([
+            'inventory_id' => $item->id,
+            'action_type' => $type,
+            'quantity_changed' => $change,
+            'reason_for_action' => $reason,
+            'performed_by' => $by,
         ]);
+        $action->created_at = $when;
+        $action->updated_at = $when;
+        $action->save();
     }
 }
-

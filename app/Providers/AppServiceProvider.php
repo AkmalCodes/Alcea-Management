@@ -2,12 +2,12 @@
 
 namespace App\Providers;
 
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
-use App\Http\Middleware\Authenticate;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /** 
+    /**
      * Register any application services.
      */
     public function register(): void
@@ -20,8 +20,25 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // Register middleware here
-        $this->app['router']->aliasMiddleware('auth.guard', Authenticate::class); // custom auth middleware
+        // Every page gets $alcea: whether it is the static browser demo, and the links the
+        // scripts need. The demo:build command flips alcea.demo on and uses folder-style links.
+        View::composer('*', function ($view) {
+            $demo = (bool) config('alcea.demo', false);
 
+            $view->with('alcea', [
+                'demo' => $demo,
+                'links' => $demo ? [
+                    'home' => '/',
+                    'dashboard' => '/dashboard/',
+                    'inventory' => '/inventory/',
+                    'item' => '/inventory/item/?id={id}',
+                ] : [
+                    'home' => url('/'),
+                    'dashboard' => url('/dashboard'),
+                    'inventory' => url('/inventory'),
+                    'item' => url('/inventory').'/{id}',
+                ],
+            ]);
+        });
     }
 }

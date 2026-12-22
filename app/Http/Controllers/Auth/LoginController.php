@@ -39,6 +39,12 @@ class LoginController extends Controller
         $this->middleware('auth')->only('logout');
     }
 
+    /** There is no separate login page: login is a pop-up on the home page. */
+    public function showLoginForm()
+    {
+        return redirect('/?login=1');
+    }
+
     public function login(Request $request)
     {
         $this->validateLogin($request);
@@ -55,9 +61,14 @@ class LoginController extends Controller
             if ($request->hasSession()) {
                 $request->session()->put('auth.password_confirmed_at', time());
             }
-            
-            // Handle request that sends json response for AJAX login
+
+            // Handle request that sends json response for AJAX login.
+            // New session id after login (stops session fixation) and reset the failed-attempt counter;
+            // the JSON path skipped both before.
             if ($request->wantsJson()) {
+                $request->session()->regenerate();
+                $this->clearLoginAttempts($request);
+
                 return response()->json([
                     'redirect' => $this->redirectPath(),
                 ]);

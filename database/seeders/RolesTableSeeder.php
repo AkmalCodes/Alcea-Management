@@ -16,7 +16,7 @@ class RolesTableSeeder extends Seeder
             [
                 'role_name' => 'employer',
                 'created_at' => now(),
-                'updated_at' => now()
+                'updated_at' => now(),
             ],
             [
                 'role_name' => 'employee',

@@ -1,22 +1,21 @@
 {
-    "name": "laravel/laravel",
+    "name": "akmalcodes/alcea-inventory",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Kitchen inventory for cafés: stock levels, reorder alerts, expiry dates and stock history.",
+    "keywords": ["laravel", "inventory", "kitchen"],
     "license": "MIT",
     "require": {
-        "php": "^8.2",
-        "laravel/framework": "^11.9",
-        "laravel/tinker": "^2.9",
-        "laravel/ui": "^4.5"
+        "php": "^8.3",
+        "laravel/framework": "^13.0",
+        "laravel/tinker": "^3.2",
+        "laravel/ui": "^4.6"
     },
     "require-dev": {
-        "fakerphp/faker": "^1.23",
-        "laravel/pint": "^1.13",
-        "laravel/sail": "^1.26",
+        "fakerphp/faker": "^1.24",
+        "laravel/pint": "^1.33",
         "mockery/mockery": "^1.6",
-        "nunomaduro/collision": "^8.0",
-        "phpunit/phpunit": "^11.0.1"
+        "nunomaduro/collision": "^8.10",
+        "phpunit/phpunit": "^13.5"
     },
     "autoload": {
         "psr-4": {

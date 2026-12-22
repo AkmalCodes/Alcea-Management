@@ -4,12 +4,13 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Auth\RegistersUsers;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Auth\Events\Registered;
-use Illuminate\Http\Request;
 
 class RegisterController extends Controller
 {
@@ -31,24 +32,35 @@ class RegisterController extends Controller
      *
      * @var string
      */
-    protected $redirectTo = '/inventory';
+    protected $redirectTo = '/dashboard';
+
+    /** There is no separate register page: it is a pop-up on the home page. */
+    public function showRegistrationForm()
+    {
+        return redirect('/?register=1');
+    }
 
     /**
      * Handle a registration request for the application.
+     * Overrides the RegistersUsers trait so the pop-up form gets JSON back.
      *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
+     * @return JsonResponse|RedirectResponse
      */
-    public function register(Request $request) // overrieds default register method from RegistersUsers trait
+    public function register(Request $request)
     {
         $this->validator($request->all())->validate();
 
         event(new Registered($user = $this->create($request->all())));
+
+        // Sign the new user in straight away (before, they had to log in again after registering).
+        $this->guard()->login($user);
+        $request->session()->regenerate();
+
         if ($request->wantsJson()) {
-            return response()->json(['message' => 'Registration successful!'], 201);
+            return response()->json(['message' => 'Welcome to Alcea!', 'redirect' => $this->redirectPath()], 201);
         }
 
-        return redirect()->back()->with('status', 'Registration successful!');
+        return redirect($this->redirectPath());
     }
 
     /**
@@ -64,7 +76,6 @@ class RegisterController extends Controller
     /**
      * Get a validator for an incoming registration request.
      *
-     * @param  array  $data
      * @return \Illuminate\Contracts\Validation\Validator
      */
     protected function validator(array $data)
@@ -79,8 +90,7 @@ class RegisterController extends Controller
     /**
      * Create a new user instance after a valid registration.
      *
-     * @param  array  $data
-     * @return \App\Models\User
+     * @return User
      */
     protected function create(array $data)
     {
