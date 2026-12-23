@@ -27,6 +27,12 @@
         <div class="soft-card-body"><ol class="route" id="request-route"></ol></div>
     </section>
 
+    {{-- One task per receiver per step: who was given it, due time, and how it ended. --}}
+    <section class="soft-card mb-3 no-print">
+        <div class="soft-card-header"><h2>Tasks</h2><span class="d-flex gap-1" id="request-tasks-note"></span></div>
+        <div class="soft-card-body" id="request-tasks"><div class="skeleton" style="height:60px"></div></div>
+    </section>
+
     <div class="row g-3">
         <div class="col-lg-6">
             <section class="soft-card mb-3">

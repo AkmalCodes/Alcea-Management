@@ -21,7 +21,7 @@ document.addEventListener('alcea:ready', () => {
     function waitingText(request) {
         if (request.status === 'returned') return `Returned to ${request.requester.name}`;
         if (request.status !== 'pending') return request.decided_at ? `${ui.statusChip(request.status).replace(/<[^>]+>/g, '')} ${ui.timeAgo(request.decided_at)}` : '';
-        const names = request.waiting_for.length ? request.waiting_for.join(', ') : 'nobody yet';
+        const names = request.waiting_for.length ? request.waiting_for.join(', ') : 'no receiver';
         return `${request.current_step_label}: ${names}`;
     }
 
@@ -63,6 +63,7 @@ document.addEventListener('alcea:ready', () => {
                             <span class="tag">${ui.esc(request.process_label)}</span>
                             ${ui.statusChip(request.status)}
                             ${request.can_act ? '<span class="tag amber">Your turn</span>' : ''}
+                            ${ui.taskChips(request)}
                         </div>
                         <div class="item-name truncate mt-1">${ui.esc(request.summary)}</div>
                         <span class="item-sub">${ui.esc(request.requester.name)} · ${ui.esc(request.station_label || 'All stations')} · ${ui.esc(ui.timeAgo(request.created_at))}</span>
@@ -272,6 +273,27 @@ document.addEventListener('alcea:ready', () => {
             }
         }
 
+        /** Everyone who was given a task on this request: open (with due time), done, or closed and why. */
+        function taskList(request) {
+            if (!request.tasks.length) {
+                return request.no_receiver
+                    ? '<p class="item-sub mb-0">Nobody can receive this step. The Employer should check the workflow setup and the team.</p>'
+                    : '<p class="item-sub mb-0">No tasks: every step was done automatically.</p>';
+            }
+            const tones = { open: ['amber', 'Open'], done: ['', 'Done'], closed: ['muted', 'Closed'] };
+            return `<ul class="task-list">${request.tasks.map((task) => {
+                const [tone, label] = tones[task.status] || ['', task.status];
+                const note = task.status === 'open' ? ui.dueText(task.due_at)
+                    : task.status === 'done' ? `Done ${ui.timeAgo(task.acted_at)}` : (task.closed_reason || 'Closed');
+                return `<li class="${task.overdue ? 'overdue' : ''}">
+                    <span class="avatar">${ui.esc(ui.initials(task.user_name))}</span>
+                    <div class="grow"><strong>${ui.esc(task.user_name)}</strong> <span class="item-sub">· ${ui.esc(task.step_label)}</span>
+                        <div class="item-sub">Given ${ui.esc(ui.timeAgo(task.created_at))} · ${ui.esc(note)}</div></div>
+                    <span class="tag ${tone}">${label}</span>${task.overdue ? '<span class="tag danger">Overdue</span>' : ''}
+                </li>`;
+            }).join('')}</ul>`;
+        }
+
         function render(request) {
             current = request;
             document.title = `${request.ref_no} · Alcea Inventory`;
@@ -281,6 +303,8 @@ document.addEventListener('alcea:ready', () => {
             document.getElementById('request-route').innerHTML = request.steps.map((step) => `
                 <li class="${ui.esc(step.state)}"><strong>${ui.esc(step.label)}</strong><span>${ui.esc(stepNote(step, request))}</span></li>`).join('');
             document.getElementById('request-route-note').textContent = request.status === 'approved' ? 'Applied' : '';
+            document.getElementById('request-tasks').innerHTML = taskList(request);
+            document.getElementById('request-tasks-note').innerHTML = ui.taskChips(request);
             document.getElementById('request-detail').innerHTML = payloadRows(request);
             document.getElementById('request-history').innerHTML = history(request);
             document.getElementById('request-signatures').innerHTML = signatures(request);
@@ -296,6 +320,7 @@ document.addEventListener('alcea:ready', () => {
                 document.getElementById('request-detail').innerHTML = ui.emptyState(error.message);
                 // Nothing to route, print or show history for: keep only the message.
                 document.getElementById('request-route').closest('section').hidden = true;
+                document.getElementById('request-tasks').closest('section').hidden = true;
                 document.getElementById('request-history').closest('section').hidden = true;
                 root.querySelector('[data-print]').hidden = true;
             }

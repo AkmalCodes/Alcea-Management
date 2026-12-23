@@ -107,14 +107,14 @@ document.addEventListener('alcea:ready', () => {
 
     function requestItem(request) {
         return `<li><a class="request-row grow" href="${ui.link('request', request.id)}">
-            <div class="d-flex flex-wrap gap-2 align-items-center"><span class="ref-no">${ui.esc(request.ref_no)}</span><span class="tag">${ui.esc(request.process_label)}</span>${ui.statusChip(request.status)}</div>
+            <div class="d-flex flex-wrap gap-2 align-items-center"><span class="ref-no">${ui.esc(request.ref_no)}</span><span class="tag">${ui.esc(request.process_label)}</span>${ui.statusChip(request.status)}${ui.taskChips(request)}</div>
             <div class="truncate">${ui.esc(request.summary)}</div>
             <span class="item-sub">${ui.esc(request.requester.name)} · ${ui.esc(ui.timeAgo(request.created_at))}${request.status === 'pending' ? ` · ${ui.esc(request.current_step_label)}` : ''}</span>
         </a></li>`;
     }
 
     function renderTasks(tasks, mine) {
-        byId('tasks-count').textContent = tasks.total;
+        byId('tasks-count').textContent = tasks.overdue ? `${tasks.total} · ${tasks.overdue} overdue` : tasks.total;
         const parts = [];
         parts.push(tasks.items.length ? `<ul class="plain-list">${tasks.items.map(requestItem).join('')}</ul>` : ui.emptyState('Nothing is waiting for you.'));
         if (mine.length) parts.push(`<div class="item-sub small mt-3 mb-1">Your latest requests</div><ul class="plain-list">${mine.map(requestItem).join('')}</ul>`);

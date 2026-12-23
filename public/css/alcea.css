@@ -571,6 +571,12 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
 .route li.not_needed { border-style: dashed; opacity: 0.7; }
 .route li.not_needed::before { content: "–"; }
 
+/* Workflow tasks on a request */
+.task-list { list-style: none; margin: 0; padding: 0; }
+.task-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0; border-bottom: 1px solid var(--alcea-tint-strong); }
+.task-list li:last-child { border-bottom: 0; }
+.task-list li.overdue strong { color: var(--alcea-danger); }
+
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline li { position: relative; padding: 0 0 1rem 1.6rem; }
 .timeline li::before { content: ""; position: absolute; left: 0.42rem; top: 0.35rem; bottom: -0.35rem; width: 2px; background: var(--alcea-tint-strong); }

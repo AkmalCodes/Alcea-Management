@@ -69,6 +69,22 @@ window.Alcea = window.Alcea || {};
         return days === 1 ? 'yesterday' : `${days} days ago`;
     }
 
+    /** "Due in 2 days", "Due today" or "Overdue 3 days" for an open task's due time. */
+    function dueText(value) {
+        if (!value) return '';
+        const ms = new Date(value).getTime() - Date.now();
+        const days = Math.max(1, Math.ceil(Math.abs(ms) / 86400000));
+        if (ms < 0) return `Overdue ${days} day${days === 1 ? '' : 's'}`;
+        if (ms < 86400000) return 'Due today';
+        return `Due in ${days} days`;
+    }
+
+    /** Extra chips on a request: my task is overdue, or nobody can receive the step. Written out, never colour alone. */
+    function taskChips(request) {
+        return (request.my_task?.overdue ? '<span class="tag danger">Overdue</span>' : '')
+            + (request.no_receiver ? '<span class="tag danger">No receiver</span>' : '');
+    }
+
     function initials(name) {
         return String(name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
     }
@@ -727,7 +743,7 @@ window.Alcea = window.Alcea || {};
     // Start
     // =====================================================================
     Alcea.ui = {
-        esc, qty, date, daysUntil, expiryText, timeAgo, initials, itemLink, icons,
+        esc, qty, date, daysUntil, expiryText, timeAgo, dueText, taskChips, initials, itemLink, icons,
         statusTags, stockMeter, thumb, emptyState, renderPager,
         toast, openSheet, closeSheet, confirmDialog, showErrors, clearErrors,
         itemForm, adjustForm, deleteItem, can,
