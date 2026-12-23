@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Workflow\Definitions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * One request going through an approval process (config/workflows.json -> processes):
+ * One request going through an approval process (steps from its pinned workflow version):
  * a stock change, an item change, an asset registration, a damage report or a disposal.
  */
 class WorkflowRequest extends Model
@@ -22,7 +23,7 @@ class WorkflowRequest extends Model
     public const OPEN = [self::PENDING, self::RETURNED];
 
     protected $fillable = [
-        'ref_no', 'process', 'status', 'station', 'subject_type', 'subject_id', 'summary',
+        'ref_no', 'process', 'workflow_version_id', 'status', 'station', 'subject_type', 'subject_id', 'summary',
         'value', 'payload', 'route', 'current_step', 'requested_by', 'decided_at',
     ];
 
@@ -46,9 +47,20 @@ class WorkflowRequest extends Model
         return $this->hasMany(WorkflowAction::class)->orderBy('id');
     }
 
+    public function version(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowVersion::class, 'workflow_version_id');
+    }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(WorkflowTask::class)->orderBy('id');
+    }
+
+    /** Config meta (label, prefix, raise) with the steps of the version this request was raised on. */
     public function processConfig(): array
     {
-        return config("workflows.processes.{$this->process}");
+        return Definitions::process($this->process, $this->version);
     }
 
     /** The resolved steps (full step definitions), in order. */
