@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkflowAction;
 use App\Models\WorkflowRequest;
+use App\Models\WorkflowTask;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,9 @@ use Illuminate\Validation\ValidationException;
  * Raises requests and moves them through their steps:
  *   raise -> (automatic steps) -> step 1 -> step 2 ... -> applied
  * with approve / return / reject on each step, cancel and resubmit for the requester.
- * Who may act and which steps are automatic is decided by Rules (shared with the demo).
+ * Which steps are automatic and who receives each step is decided by Rules (shared with the demo).
+ * Every receiver of a step gets a task; the first to act completes it and the other tasks close.
+ * Only a user holding an open task on the current step may act.
  */
 class WorkflowService
 {
@@ -26,15 +29,17 @@ class WorkflowService
      */
     public function raise(User $user, string $process, array $data, ?object $subject = null): WorkflowRequest
     {
-        $config = config("workflows.processes.$process");
         $this->authorizeRaise($user, $process);
         $this->effects->check($process, $data['payload'], $subject);
 
-        return DB::transaction(function () use ($user, $process, $config, $data) {
+        return DB::transaction(function () use ($user, $process, $data) {
+            $version = Definitions::published($process);
+            $config = Definitions::process($process, $version);
             $value = round((float) ($data['value'] ?? 0), 2);
             $request = WorkflowRequest::create([
                 'ref_no' => $this->nextReference($config['prefix']),
                 'process' => $process,
+                'workflow_version_id' => $version->id,
                 'status' => WorkflowRequest::PENDING,
                 'station' => $data['station'],
                 'subject_type' => $data['subject_type'] ?? null,
@@ -69,22 +74,28 @@ class WorkflowService
             throw ValidationException::withMessages(['request' => 'This request is not waiting for anyone.']);
         }
         $step = $request->currentStepConfig();
-        if (! Rules::canAct($step, $this->asRuleUser($user), $this->asRuleUser($request->requester), $request->station)) {
+        $task = $this->openTask($request, $user);
+        if ($step === null || $task === null) {
             throw new AuthorizationException('You cannot act on this step.');
         }
         if (in_array($decision, ['reject', 'return'], true) && blank($remark)) {
             throw ValidationException::withMessages(['remark' => $decision === 'reject' ? 'Say why you reject it.' : 'Say what needs changing.']);
         }
 
-        return DB::transaction(function () use ($request, $user, $decision, $remark, $fields, $photo, $step) {
+        return DB::transaction(function () use ($request, $user, $decision, $remark, $fields, $photo, $step, $task) {
             if ($decision === 'approve') {
                 $clean = $this->effects->stepFields($request, $step['code'], $fields, $remark, $photo);
+                $this->finishTask($task, "Done by {$user->name}");
                 $this->log($request, $step['code'], 'approved', $user, $remark, $clean ?: null);
                 $this->advance($request, array_search($step['code'], $request->route, true) + 1);
             } elseif ($decision === 'return') {
+                $this->finishTask($task, "Returned by {$user->name}");
                 $this->log($request, $step['code'], 'returned', $user, $remark);
                 $request->update(['status' => WorkflowRequest::RETURNED, 'current_step' => null]);
+                // The requester's turn: fix and resubmit (or cancel).
+                $this->giveTask($request, $request->requester, null, Definitions::DEFAULT_DUE_DAYS);
             } else {
+                $this->finishTask($task, "Rejected by {$user->name}");
                 $this->log($request, $step['code'], 'rejected', $user, $remark);
                 $this->close($request, WorkflowRequest::REJECTED);
             }
@@ -101,6 +112,7 @@ class WorkflowService
         }
 
         return DB::transaction(function () use ($request, $user, $remark) {
+            $this->closeOpenTasks($request, 'Cancelled by the requester');
             $this->log($request, null, 'cancelled', $user, $remark);
             $this->close($request, WorkflowRequest::CANCELLED);
 
@@ -125,6 +137,8 @@ class WorkflowService
                 'status' => WorkflowRequest::PENDING,
                 'route' => array_column(Rules::route($request->processConfig(), $request->value, Setting::approvalLimit()), 'code'),
             ])->save();
+            WorkflowTask::where('workflow_request_id', $request->id)->whereNull('step')->open()
+                ->update(['status' => WorkflowTask::DONE, 'acted_at' => now()]);
             $this->log($request, null, 'resubmitted', $user, $remark);
             $this->advance($request, 0);
 
@@ -132,19 +146,21 @@ class WorkflowService
         });
     }
 
-    /** Users who may act on the request's current step (for "waiting for ..." and the task list). */
+    /** Users holding an open task on the request's current step (for "waiting for ..."). */
     public function actors(WorkflowRequest $request, iterable $users): array
     {
-        $step = $request->status === WorkflowRequest::PENDING ? $request->currentStepConfig() : null;
-        $requester = $this->asRuleUser($request->requester);
+        if ($request->status !== WorkflowRequest::PENDING) {
+            return [];
+        }
+        $holders = WorkflowTask::where('workflow_request_id', $request->id)->where('step', $request->current_step)
+            ->open()->pluck('user_id')->all();
 
-        return collect($users)->filter(fn (User $user) => Rules::canAct($step, $this->asRuleUser($user), $requester, $request->station))->values()->all();
+        return collect($users)->filter(fn (User $user) => in_array($user->id, $holders, true))->values()->all();
     }
 
     public function canAct(WorkflowRequest $request, User $user): bool
     {
-        return $request->status === WorkflowRequest::PENDING
-            && Rules::canAct($request->currentStepConfig(), $this->asRuleUser($user), $this->asRuleUser($request->requester), $request->station);
+        return $this->openTask($request, $user) !== null;
     }
 
     public function asRuleUser(User $user): array
@@ -176,8 +192,60 @@ class WorkflowService
             $request->update(['status' => WorkflowRequest::APPROVED, 'current_step' => null, 'decided_at' => now()]);
             WorkflowAction::create(['workflow_request_id' => $request->id, 'decision' => 'applied', 'remark' => 'Change applied']);
         } else {
-            $request->update(['status' => WorkflowRequest::PENDING, 'current_step' => $steps[$result['pending']]['code']]);
+            $step = $steps[$result['pending']];
+            $request->update(['status' => WorkflowRequest::PENDING, 'current_step' => $step['code']]);
+            $this->assignTasks($request, $step);
         }
+    }
+
+    /** One open task for every active user who receives the step (none = "no receiver", shown to the Employer). */
+    private function assignTasks(WorkflowRequest $request, array $step): void
+    {
+        $active = User::with('role')->where('active', true)->get()->keyBy('id');
+        $receivers = Rules::receivers(
+            $step,
+            $active->map(fn (User $user) => $this->asRuleUser($user))->values()->all(),
+            $this->asRuleUser($request->requester),
+            $request->station,
+        );
+        foreach ($receivers as $receiver) {
+            $this->giveTask($request, $active[$receiver['id']], $step['code'], (int) ($step['due_days'] ?? Definitions::DEFAULT_DUE_DAYS));
+        }
+    }
+
+    private function giveTask(WorkflowRequest $request, User $user, ?string $step, int $dueDays): WorkflowTask
+    {
+        return WorkflowTask::create([
+            'workflow_request_id' => $request->id,
+            'step' => $step,
+            'user_id' => $user->id,
+            'status' => WorkflowTask::OPEN,
+            'due_at' => now()->addDays($dueDays),
+        ]);
+    }
+
+    /** The user's open task on the current step, or null. */
+    private function openTask(WorkflowRequest $request, User $user): ?WorkflowTask
+    {
+        if ($request->status !== WorkflowRequest::PENDING || $request->current_step === null) {
+            return null;
+        }
+
+        return WorkflowTask::where('workflow_request_id', $request->id)->where('step', $request->current_step)
+            ->where('user_id', $user->id)->open()->first();
+    }
+
+    /** The acting receiver's task is done; everyone else's open task on the request closes with the reason. */
+    private function finishTask(WorkflowTask $task, string $reason): void
+    {
+        $task->update(['status' => WorkflowTask::DONE, 'acted_at' => now()]);
+        $this->closeOpenTasks($task->request, $reason);
+    }
+
+    private function closeOpenTasks(WorkflowRequest $request, string $reason): void
+    {
+        WorkflowTask::where('workflow_request_id', $request->id)->open()
+            ->update(['status' => WorkflowTask::CLOSED, 'closed_reason' => $reason]);
     }
 
     private function close(WorkflowRequest $request, string $status): void
