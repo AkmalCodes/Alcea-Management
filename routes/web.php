@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessController;
+use App\Http\Controllers\Admin\LogController;
 use App\Http\Controllers\Admin\WorkflowSetupController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\DashboardController;
@@ -60,6 +61,13 @@ Route::middleware('auth')->group(function () {
         Route::patch('/roles/{role}', [AccessController::class, 'updateRole'])->name('roles.update');
         Route::delete('/roles/{role}', [AccessController::class, 'destroyRole'])->name('roles.destroy');
         Route::patch('/users/{user}', [AccessController::class, 'updateUser'])->name('users.update');
+    });
+
+    // ================== Transaction log (logs.view; scope by reports-to) ==================
+    Route::middleware('can:logs.view')->prefix('admin/logs')->name('admin.logs.')->group(function () {
+        Route::get('/', [LogController::class, 'view'])->name('index');
+        Route::get('/data', [LogController::class, 'data'])->name('data');
+        Route::get('/export', [LogController::class, 'export'])->name('export');
     });
 
     // ================== Workflow setup (workflow.manage) ==================

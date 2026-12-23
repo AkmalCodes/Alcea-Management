@@ -2,6 +2,7 @@
 
 namespace App\Workflow;
 
+use App\Support\Audit;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkflowAction;
@@ -185,12 +186,14 @@ class WorkflowService
                 'role_name' => $request->requester->role?->role_name,
                 'remark' => $auto['reason'],
             ]);
+            $this->audit($request, 'workflow.auto', "{$this->stepLabel($request, $auto['code'])} done automatically: {$auto['reason']}", $request->requester);
         }
 
         if ($result['pending'] === -1) {
             $this->effects->apply($request);
             $request->update(['status' => WorkflowRequest::APPROVED, 'current_step' => null, 'decided_at' => now()]);
             WorkflowAction::create(['workflow_request_id' => $request->id, 'decision' => 'applied', 'remark' => 'Change applied']);
+            $this->audit($request, 'workflow.applied', 'Approved and applied');
         } else {
             $step = $steps[$result['pending']];
             $request->update(['status' => WorkflowRequest::PENDING, 'current_step' => $step['code']]);
@@ -215,13 +218,35 @@ class WorkflowService
 
     private function giveTask(WorkflowRequest $request, User $user, ?string $step, int $dueDays): WorkflowTask
     {
-        return WorkflowTask::create([
+        $task = WorkflowTask::create([
             'workflow_request_id' => $request->id,
             'step' => $step,
             'user_id' => $user->id,
             'status' => WorkflowTask::OPEN,
             'due_at' => now()->addDays($dueDays),
         ]);
+        $this->audit($request, 'task.assigned', "{$this->stepLabel($request, $step)} task given to {$user->name}, due in {$dueDays} days",
+            after: ['user' => $user->name, 'step' => $step, 'due_at' => $task->due_at->toIso8601String()]);
+
+        return $task;
+    }
+
+    /**
+     * Someone was deactivated: their open tasks close, and a step left with nobody gets new receivers
+     * (a named-person step falls back to its permission, because inactive users never receive).
+     */
+    public function userDeactivated(User $user): void
+    {
+        $tasks = WorkflowTask::with('request')->where('user_id', $user->id)->open()->get();
+        foreach ($tasks as $task) {
+            $task->update(['status' => WorkflowTask::CLOSED, 'closed_reason' => "{$user->name} was deactivated"]);
+            $request = $task->request;
+            $this->audit($request, 'task.closed', "{$this->stepLabel($request, $task->step)} task of {$user->name} closed: deactivated");
+            $stillOpen = WorkflowTask::where('workflow_request_id', $request->id)->where('step', $request->current_step)->open()->exists();
+            if ($request->status === WorkflowRequest::PENDING && $task->step === $request->current_step && ! $stillOpen) {
+                $this->assignTasks($request, $request->currentStepConfig());
+            }
+        }
     }
 
     /** The user's open task on the current step, or null. */
@@ -239,13 +264,34 @@ class WorkflowService
     private function finishTask(WorkflowTask $task, string $reason): void
     {
         $task->update(['status' => WorkflowTask::DONE, 'acted_at' => now()]);
+        $this->audit($task->request, 'task.done', "{$this->stepLabel($task->request, $task->step)} task done by {$task->user->name}");
         $this->closeOpenTasks($task->request, $reason);
     }
 
     private function closeOpenTasks(WorkflowRequest $request, string $reason): void
     {
-        WorkflowTask::where('workflow_request_id', $request->id)->open()
-            ->update(['status' => WorkflowTask::CLOSED, 'closed_reason' => $reason]);
+        $open = WorkflowTask::with('user')->where('workflow_request_id', $request->id)->open()->get();
+        foreach ($open as $task) {
+            $task->update(['status' => WorkflowTask::CLOSED, 'closed_reason' => $reason]);
+            $this->audit($request, 'task.closed', "{$this->stepLabel($request, $task->step)} task of {$task->user->name} closed: {$reason}");
+        }
+    }
+
+    private function stepLabel(WorkflowRequest $request, ?string $step): string
+    {
+        if ($step === null) {
+            return 'Resubmit';
+        }
+
+        return collect($request->processConfig()['steps'])->firstWhere('code', $step)['label'] ?? $step;
+    }
+
+    /** A transaction-log line about this request (reference and station filled in). */
+    private function audit(WorkflowRequest $request, string $event, string $text, ?User $by = null, ?array $after = null): void
+    {
+        $label = config("workflows.processes.{$request->process}.label");
+        Audit::record($event, "{$request->ref_no} {$label}: {$text}", subject: $request, after: $after,
+            reference: $request->ref_no, station: $request->station, by: $by);
     }
 
     private function close(WorkflowRequest $request, string $status): void
@@ -278,6 +324,8 @@ class WorkflowService
             'remark' => $remark ?: null,
             'fields' => $fields,
         ]);
+        $text = ucfirst($decision).($step ? " at {$this->stepLabel($request, $step)}" : '').($remark ? " ({$remark})" : '');
+        $this->audit($request, "workflow.{$decision}", $text, $user, array_filter(['remark' => $remark ?: null, 'fields' => $fields]) ?: null);
     }
 
     private function requireRequester(WorkflowRequest $request, User $user): void

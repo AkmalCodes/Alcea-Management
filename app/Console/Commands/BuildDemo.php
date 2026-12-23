@@ -35,6 +35,7 @@ class BuildDemo extends Command
         'inventory.inventory_viewitem' => 'inventory/item/index.html',
         'admin.access' => 'admin/access/index.html',
         'admin.workflows' => 'admin/workflows/index.html',
+        'admin.logs' => 'admin/logs/index.html',
         'requests.index' => 'requests/index.html',
         'requests.show' => 'requests/view/index.html',
         'assets.index' => 'assets/index.html',

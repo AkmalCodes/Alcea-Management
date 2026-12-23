@@ -31,6 +31,7 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            'active' => true,
             // Employee unless a test asks for another role (roles must be seeded first).
             'role_id' => fn () => Role::where('slug', Role::EMPLOYEE)->value('id') ?? 2,
         ];

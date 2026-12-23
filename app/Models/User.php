@@ -36,7 +36,49 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'active' => 'boolean',
+            'reports_to' => 'integer',
         ];
+    }
+
+    /** The person this user reports to (their manager in the team tree). */
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reports_to');
+    }
+
+    /** People who report straight to this user. */
+    public function staff(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(User::class, 'reports_to');
+    }
+
+    /** Ids of everyone below this user in the reports-to tree (staff, their staff, ...), not the user. */
+    public function teamIds(): array
+    {
+        $bossOf = User::query()->pluck('reports_to', 'id')->all();
+        $found = [];
+        $frontier = [$this->id];
+        while ($frontier !== []) {
+            $next = [];
+            foreach ($bossOf as $id => $boss) {
+                if ($boss !== null && in_array((int) $boss, $frontier, true) && $id !== $this->id && ! in_array($id, $found, true)) {
+                    $found[] = $id;
+                    $next[] = $id;
+                }
+            }
+            $frontier = $next;
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whose log entries this user may read: null = everyone (whoever manages roles),
+     * otherwise themselves and everyone below them in the reports-to tree.
+     */
+    public function visibleUserIds(): ?array
+    {
+        return $this->isOwner() ? null : [$this->id, ...$this->teamIds()];
     }
 
     /** Open workflow tasks given to this user. */

@@ -368,6 +368,11 @@ window.Alcea = window.Alcea || {};
             if (!session) return null;
             const state = load();
             const user = state.users.find((candidate) => candidate.email === session.email);
+            if (user && user.active === false) {
+                // Deactivated while signed in: signed out at once, as EnsureUserIsActive does.
+                localStorage.removeItem(SESSION_KEY);
+                return null;
+            }
             return user ? toClient(state, user) : null;
         } catch (error) {
             return null;
@@ -409,6 +414,10 @@ window.Alcea = window.Alcea || {};
                 role: state.roles.find((role) => role.id === user.role_id)?.name ?? null,
                 station: user.station,
                 station_label: stationLabel(user.station),
+                reports_to: user.reports_to ?? null,
+                reports_to_name: state.users.find((other) => other.id === user.reports_to)?.name ?? null,
+                staff_count: state.users.filter((other) => other.reports_to === user.id).length,
+                active: user.active !== false,
             })),
             approval_limit: state.settings.approval_limit,
         };
@@ -417,7 +426,7 @@ window.Alcea = window.Alcea || {};
     /** True when the change would leave nobody able to manage roles (no lock-out). */
     function wouldLeaveNoManager(state, { userId = null, roleId = null } = {}) {
         return !state.users.some((user) => {
-            if (user.id === userId || user.role_id === roleId) return false;
+            if (user.id === userId || user.role_id === roleId || user.active === false) return false;
             return rolePermissions(state.roles.find((role) => role.id === user.role_id)).includes('roles.manage');
         });
     }
@@ -432,6 +441,10 @@ window.Alcea = window.Alcea || {};
         const description = String(fields.description || '').trim().slice(0, 255) || null;
         const permissions = permissionCodes().filter((code) => (fields.permissions || []).includes(code));
         return { name, description, permissions };
+    }
+
+    function roleFacts(role) {
+        return { name: role.name, description: role.description ?? null, permissions: rolePermissions(role) };
     }
 
     function uniqueSlug(state, name) {
@@ -459,10 +472,16 @@ window.Alcea = window.Alcea || {};
             if (!email || !password) {
                 throw validationError({ email: ['Enter your email and password.'] });
             }
-            if (!user || user.password !== password) {
-                throw validationError({ email: ['These credentials do not match our records.'] });
+            if (!user || user.password !== password || user.active === false) {
+                audit(state, 'auth.login_failed', `Failed sign-in for ${String(email).slice(0, 120)}`, { subjectType: user ? 'User' : null, subjectId: user ? user.id : null, by: user || null });
+                save(state);
+                throw validationError({ email: [user && user.password === password
+                    ? 'This account has been deactivated. Ask the owner to turn it back on.'
+                    : 'These credentials do not match our records.'] });
             }
             localStorage.setItem(SESSION_KEY, JSON.stringify({ email: user.email }));
+            audit(state, 'auth.login', `${user.name} signed in`, { subjectType: 'User', subjectId: user.id, by: user });
+            save(state);
             return { redirect: '/dashboard/' };
         },
 
@@ -487,6 +506,13 @@ window.Alcea = window.Alcea || {};
         },
 
         async logout() {
+            const state = load();
+            const client = currentUser();
+            const user = client ? state.users.find((candidate) => candidate.id === client.id) : null;
+            if (user) {
+                audit(state, 'auth.logout', `${user.name} signed out`, { subjectType: 'User', subjectId: user.id, by: user });
+                save(state);
+            }
             localStorage.removeItem(SESSION_KEY);
             return {};
         },
@@ -569,6 +595,7 @@ window.Alcea = window.Alcea || {};
             const clean = readRole(state, fields, null);
             const role = { id: state.nextRoleId++, slug: uniqueSlug(state, clean.name), is_system: false, ...clean };
             state.roles.push(role);
+            audit(state, 'role.created', `Role ${role.name} created`, { subjectType: 'Role', subjectId: role.id, after: roleFacts(role) });
             save(state);
             return accessSnapshot(state, `Role "${role.name}" created.`);
         },
@@ -580,6 +607,7 @@ window.Alcea = window.Alcea || {};
             const role = state.roles.find((candidate) => candidate.id === Number(id));
             if (!role) throw new ApiError('That role no longer exists.', 404);
             const clean = readRole(state, fields, role);
+            const before = roleFacts(role);
             if (role.slug === 'employer') {
                 role.description = clean.description ?? role.description;
             } else {
@@ -589,6 +617,10 @@ window.Alcea = window.Alcea || {};
                 if (!role.is_system) role.name = clean.name;
                 role.description = clean.description;
                 role.permissions = clean.permissions;
+            }
+            const [changedBefore, changedAfter] = diff(before, roleFacts(role));
+            if (Object.keys(changedAfter).length) {
+                audit(state, 'role.updated', `Role ${role.name} changed`, { subjectType: 'Role', subjectId: role.id, before: changedBefore, after: changedAfter });
             }
             save(state);
             return accessSnapshot(state, `Role "${role.name}" saved.`);
@@ -603,6 +635,7 @@ window.Alcea = window.Alcea || {};
             if (role.is_system) throw refuse(`"${role.name}" is a built-in role and cannot be deleted.`);
             const count = state.users.filter((user) => user.role_id === role.id).length;
             if (count > 0) throw refuse(`Move the ${count} ${count === 1 ? 'person' : 'people'} with this role to another role first.`);
+            audit(state, 'role.deleted', `Role ${role.name} deleted`, { subjectType: 'Role', subjectId: role.id, before: roleFacts(role) });
             state.roles = state.roles.filter((candidate) => candidate !== role);
             save(state);
             return accessSnapshot(state, `Role "${role.name}" deleted.`);

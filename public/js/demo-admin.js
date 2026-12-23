@@ -261,5 +261,163 @@
         },
     });
 
-    Alcea.demoAdmin = { setupOverview, setupDetail };
+    // ---------- team tree and deactivation (same as AccessController::updateUser) ----------
+    function teamIds(state, userId) {
+        const found = [];
+        let frontier = [userId];
+        while (frontier.length) {
+            const next = state.users.filter((user) => frontier.includes(user.reports_to) && user.id !== userId && !found.includes(user.id)).map((user) => user.id);
+            found.push(...next);
+            frontier = next;
+        }
+        return found;
+    }
+
+    /** null = everyone (whoever manages roles), else the user and everyone below them. */
+    function visibleUserIds(state, user) {
+        const client = d.toClient(state, user);
+        return client.permissions.includes('roles.manage') ? null : [user.id, ...teamIds(state, user.id)];
+    }
+
+    function isOwner(state, user) {
+        return d.toClient(state, user).permissions.includes('roles.manage');
+    }
+
+    function noOtherActiveManager(state, user) {
+        return !state.users.some((other) => other.id !== user.id && other.active !== false && isOwner(state, other));
+    }
+
+    Object.assign(LocalApi, {
+        async updateMember(id, fields) {
+            await d.wait();
+            d.requirePermission('roles.manage');
+            const state = d.load();
+            const me = w.signedIn(state);
+            const user = w.userById(state, Number(id));
+            if (!user) throw new ApiError('That person no longer exists.', 404);
+            const has = (key) => Object.prototype.hasOwnProperty.call(fields, key);
+
+            if (has('role_id')) {
+                const role = state.roles.find((candidate) => candidate.id === Number(fields.role_id));
+                if (!role) throw d.validationError({ role_id: ['The selected role is invalid.'] });
+                if (isOwner(state, user) && !d.rolePermissions(role).includes('roles.manage') && noOtherActiveManager(state, user)) {
+                    throw d.refuse(`${user.name} is the last person who can manage roles, so their role cannot change.`);
+                }
+            }
+            if (has('station') && fields.station && !d.rules().stations[fields.station]) throw d.validationError({ station: ['The selected station is invalid.'] });
+            if (has('reports_to') && fields.reports_to) {
+                const boss = Number(fields.reports_to);
+                if (!w.userById(state, boss)) throw d.validationError({ reports_to: ['The selected person is invalid.'] });
+                if (boss === user.id) throw d.refuse(`${user.name} cannot report to themselves.`);
+                if (teamIds(state, user.id).includes(boss)) throw d.refuse(`${user.name} cannot report to someone who reports to them.`);
+            }
+            if (has('active') && !fields.active) {
+                if (user.id === me.id) throw d.refuse('You cannot deactivate yourself.');
+                if (isOwner(state, user) && noOtherActiveManager(state, user)) throw d.refuse(`${user.name} is the last active person who can manage roles.`);
+            }
+
+            const facts = () => ({
+                role: state.roles.find((role) => role.id === user.role_id)?.name ?? null,
+                station: user.station ?? null,
+                reports_to: w.userById(state, user.reports_to)?.name ?? null,
+                active: user.active !== false,
+            });
+            const before = facts();
+            if (has('role_id')) user.role_id = Number(fields.role_id);
+            if (has('station')) user.station = fields.station || null;
+            if (has('reports_to')) user.reports_to = Number(fields.reports_to) || null;
+            if (has('active')) user.active = Boolean(fields.active);
+            const after = facts();
+
+            const messages = [];
+            const subject = { subjectType: 'User', subjectId: user.id };
+            const events = {
+                role: ['user.role', `${user.name} is now ${after.role} (${d.stationLabel(user.station)}).`],
+                station: ['user.station', `${user.name} moved to ${d.stationLabel(user.station)}.`],
+                reports_to: ['user.reports_to', after.reports_to ? `${user.name} now reports to ${after.reports_to}.` : `${user.name} reports to nobody.`],
+            };
+            Object.entries(events).forEach(([key, [event, text]]) => {
+                if (before[key] !== after[key]) {
+                    d.audit(state, event, text, { ...subject, before: { [key]: before[key] }, after: { [key]: after[key] } });
+                    if (!(key === 'station' && before.role !== after.role)) messages.push(text);
+                }
+            });
+            if (before.active !== after.active) {
+                if (after.active) {
+                    d.audit(state, 'user.activated', `${user.name} turned back on`, { ...subject, before: { active: false }, after: { active: true } });
+                    messages.push(`${user.name} can sign in again.`);
+                } else {
+                    d.audit(state, 'user.deactivated', `${user.name} deactivated`, { ...subject, before: { active: true }, after: { active: false } });
+                    w.userDeactivated(state, user);
+                    messages.push(`${user.name} is deactivated. Their open tasks went to the others who can act.`);
+                }
+            }
+            d.save(state);
+            return d.accessSnapshot(state, messages.length ? messages.join(' ') : 'Nothing changed.');
+        },
+    });
+
+    // ---------- transaction log (same as LogController) ----------
+    const LOG_GROUPS = {
+        workflow: 'Requests', task: 'Tasks', stock: 'Stock', item: 'Items', asset: 'Assets', role: 'Roles',
+        user: 'Team', workflow_setup: 'Workflow setup', setting: 'Settings', auth: 'Sign-ins',
+    };
+    const LOG_PER_PAGE = 25;
+
+    function logRows(state, user, filters) {
+        if (filters.group && !LOG_GROUPS[filters.group]) throw d.validationError({ group: ['The selected group is invalid.'] });
+        const visible = visibleUserIds(state, user);
+        const search = String(filters.search || '').trim().toLowerCase();
+        return (state.auditLogs || [])
+            .filter((log) => visible === null || visible.includes(log.user_id))
+            .filter((log) => !filters.from || log.occurred_at >= `${filters.from}T00:00:00`)
+            .filter((log) => !filters.to || log.occurred_at <= `${filters.to}T23:59:59.999Z`)
+            .filter((log) => !filters.user_id || log.user_id === Number(filters.user_id))
+            .filter((log) => !filters.group || log.group === filters.group)
+            .filter((log) => !filters.station || log.station === filters.station)
+            .filter((log) => !search || String(log.reference || '').toLowerCase().includes(search) || log.summary.toLowerCase().includes(search))
+            .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id);
+    }
+
+    const safeCell = (value) => {
+        const text = value === null || value === undefined ? '' : String(value);
+        return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    };
+    const csvCell = (value) => `"${safeCell(value).replace(/"/g, '""')}"`;
+
+    Object.assign(LocalApi, {
+        async listLogs(filters = {}) {
+            await d.wait();
+            d.requirePermission('logs.view');
+            const state = d.load();
+            const user = w.signedIn(state);
+            const visible = visibleUserIds(state, user);
+            const page = d.paginate(logRows(state, user, filters), filters.page, LOG_PER_PAGE);
+            return {
+                items: page.items.map((log) => ({ ...log, group_label: LOG_GROUPS[log.group] || log.group })),
+                meta: page.meta,
+                filters: {
+                    users: state.users.filter((row) => visible === null || visible.includes(row.id)).sort((a, b) => a.name.localeCompare(b.name)).map((row) => ({ id: row.id, name: row.name })),
+                    groups: Object.entries(LOG_GROUPS).map(([code, text]) => ({ code, label: text })),
+                    stations: Object.entries(d.rules().stations).map(([code, text]) => ({ code, label: text })),
+                },
+                scope: visible === null ? 'everyone' : 'team',
+            };
+        },
+
+        exportLogsUrl: null,
+
+        /** The demo has no server, so the CSV is built here (same columns as LogController::export). */
+        async exportLogsCsv(filters = {}) {
+            d.requirePermission('logs.view');
+            const state = d.load();
+            const rows = logRows(state, w.signedIn(state), filters);
+            const lines = [['When', 'Who', 'Role', 'Event', 'Reference', 'Station', 'Summary', 'Before', 'After'].join(',')];
+            rows.forEach((log) => lines.push([log.occurred_at, log.user_name, log.role_name, log.event, log.reference, log.station, log.summary,
+                log.before ? JSON.stringify(log.before) : '', log.after ? JSON.stringify(log.after) : ''].map(csvCell).join(',')));
+            return `${lines.join('\r\n')}\r\n`;
+        },
+    });
+
+    Alcea.demoAdmin = { setupOverview, setupDetail, teamIds, visibleUserIds };
 })(window.Alcea);

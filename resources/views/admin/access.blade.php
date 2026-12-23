@@ -9,7 +9,7 @@
     <div class="page-head d-flex flex-wrap justify-content-between align-items-end gap-3">
         <div>
             <h1>Team &amp; roles</h1>
-            <p>Who does what. Approval steps follow permissions, so a new role works in every process straight away.</p>
+            <p>Who does what and who reports to whom. Approval steps follow permissions, so a new role works in every process straight away.</p>
         </div>
         <button type="button" class="btn-alcea" data-new-role>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2"/></svg>
@@ -28,6 +28,13 @@
             <section class="soft-card" aria-labelledby="roles-title">
                 <div class="soft-card-header"><h2 id="roles-title">Roles</h2></div>
                 <div class="soft-card-body pt-1" id="role-list"><div class="skeleton" style="height:180px"></div></div>
+            </section>
+            <section class="soft-card mt-3" aria-labelledby="tree-title">
+                <div class="soft-card-header"><h2 id="tree-title">Who reports to whom</h2></div>
+                <div class="soft-card-body pt-1">
+                    <p class="small text-muted mb-2">Managers see the requests and log lines of everyone below them.</p>
+                    <div id="team-tree"><div class="skeleton" style="height:120px"></div></div>
+                </div>
             </section>
         </div>
     </div>

@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class LoginController extends Controller
 {
@@ -45,6 +47,12 @@ class LoginController extends Controller
         return redirect('/?login=1');
     }
 
+    /** Only active users may sign in (the Employer deactivates people on Team & roles). */
+    protected function attemptLogin(Request $request)
+    {
+        return $this->guard()->attempt([...$this->credentials($request), 'active' => true], $request->boolean('remember'));
+    }
+
     public function login(Request $request)
     {
         $this->validateLogin($request);
@@ -81,11 +89,17 @@ class LoginController extends Controller
         // Increment login attempts if the login was unsuccessful
         $this->incrementLoginAttempts($request);
 
+        // Right password but switched off: say so, rather than "wrong password".
+        $user = User::where('email', $request->input($this->username()))->first();
+        $message = $user && ! $user->active && Hash::check((string) $request->input('password'), $user->password)
+            ? 'This account has been deactivated. Ask the owner to turn it back on.'
+            : trans('auth.failed');
+
         // Handle failed login attempt with AJAX
         if ($request->wantsJson()) {
             return response()->json([
                 'errors' => [
-                    $this->username() => [trans('auth.failed')],
+                    $this->username() => [$message],
                 ],
             ], 422);
         }

@@ -116,13 +116,48 @@
         return tasksOf(state, request).filter((task) => task.status === 'open' && task.step === request.current_step);
     }
 
+    function stepLabel(state, request, step) {
+        if (step === null) return 'Resubmit';
+        return requestProcess(state, request).steps.find((row) => row.code === step)?.label || step;
+    }
+
+    /** A transaction-log line about this request (same as WorkflowService::audit). */
+    function audit(state, request, event, text, { by = undefined, after = null } = {}) {
+        d.audit(state, event, `${request.ref_no} ${processConfig(request.process).label}: ${text}`, {
+            subjectType: 'WorkflowRequest', subjectId: request.id, reference: request.ref_no, station: request.station, after, by,
+        });
+    }
+
+    /** Same as Effects::audit: the change itself, tagged with the request. */
+    function effectAudit(state, request, event, text, subject, subjectType, before, after) {
+        d.audit(state, event, `${text} · ${request.ref_no}`, {
+            subjectType, subjectId: subject ? subject.id : null, before, after, reference: request.ref_no, station: request.station,
+        });
+    }
+
     function giveTask(state, request, user, step, dueDays) {
         const now = d.nowIso();
         state.tasks = state.tasks || [];
         state.nextTaskId = state.nextTaskId || 1;
-        state.tasks.push({
+        const task = {
             id: state.nextTaskId++, request_id: request.id, step, user_id: user.id, status: 'open',
             due_at: core.dueAt(now, dueDays), acted_at: null, closed_reason: null, created_at: now,
+        };
+        state.tasks.push(task);
+        audit(state, request, 'task.assigned', `${stepLabel(state, request, step)} task given to ${user.name}, due in ${dueDays} days`,
+            { after: { user: user.name, step, due_at: task.due_at } });
+    }
+
+    /** Same as WorkflowService::userDeactivated. */
+    function userDeactivated(state, user) {
+        (state.tasks || []).filter((task) => task.user_id === user.id && task.status === 'open').forEach((task) => {
+            Object.assign(task, { status: 'closed', closed_reason: `${user.name} was deactivated` });
+            const request = state.requests.find((row) => row.id === task.request_id);
+            audit(state, request, 'task.closed', `${stepLabel(state, request, task.step)} task of ${user.name} closed: deactivated`);
+            const stillOpen = tasksOf(state, request).some((other) => other.status === 'open' && other.step === request.current_step);
+            if (request.status === 'pending' && task.step === request.current_step && !stillOpen) {
+                assignTasks(state, request, currentStep(state, request));
+            }
         });
     }
 
@@ -135,13 +170,16 @@
     }
 
     function closeOpenTasks(state, request, reason) {
-        tasksOf(state, request).filter((task) => task.status === 'open')
-            .forEach((task) => Object.assign(task, { status: 'closed', closed_reason: reason }));
+        tasksOf(state, request).filter((task) => task.status === 'open').forEach((task) => {
+            Object.assign(task, { status: 'closed', closed_reason: reason });
+            audit(state, request, 'task.closed', `${stepLabel(state, request, task.step)} task of ${userById(state, task.user_id)?.name} closed: ${reason}`);
+        });
     }
 
     /** The acting receiver's task is done; everyone else's open task closes with the reason. */
     function finishTask(state, request, task, reason) {
         Object.assign(task, { status: 'done', acted_at: d.nowIso() });
+        audit(state, request, 'task.done', `${stepLabel(state, request, task.step)} task done by ${userById(state, task.user_id)?.name}`);
         closeOpenTasks(state, request, reason);
     }
 
@@ -166,6 +204,11 @@
             created_at: d.nowIso(),
         });
         request.updated_at = d.nowIso();
+        const text = decision.charAt(0).toUpperCase() + decision.slice(1) + (step ? ` at ${stepLabel(state, request, step)}` : '') + (remark ? ` (${remark})` : '');
+        const after = {};
+        if (remark) after.remark = remark;
+        if (fields && Object.keys(fields).length) after.fields = fields;
+        audit(state, request, `workflow.${decision}`, text, { by: user || null, after: Object.keys(after).length ? after : null });
     }
 
     /** PREFIX/0001/YY: one counter per prefix and year. */
@@ -198,6 +241,7 @@
             const asset = subjectOf(state, request);
             request.payload.previous_status = asset.status;
             asset.status = request.process === 'asset_damage' ? 'damaged' : 'disposal_pending';
+            effectAudit(state, request, 'asset.status', `${asset.name} marked ${asset.status}`, asset, 'Asset', { status: request.payload.previous_status }, { status: asset.status });
         }
     }
 
@@ -245,12 +289,16 @@
             case 'stock_in':
             case 'stock_out':
                 checkStock(item, payload.change);
+                effectAudit(state, request, 'stock.moved', `${item.name} ${payload.change > 0 ? '+' : ''}${payload.change} ${item.unit} (${payload.reason || 'no reason'})`, item, 'Inventory',
+                    { quantity: item.quantity }, { quantity: d.round2(item.quantity + payload.change) });
                 item.quantity = d.round2(item.quantity + payload.change);
                 item.updated_at = d.nowIso();
                 d.pushAction(state, item, 'adjusted', payload.change, note(payload.reason), by);
                 break;
             case 'stock_count': {
                 const difference = d.round2(payload.counted - item.quantity);
+                effectAudit(state, request, 'stock.moved', `${item.name} counted ${payload.counted} ${item.unit} (${difference > 0 ? '+' : ''}${difference})`, item, 'Inventory',
+                    { quantity: item.quantity }, { quantity: payload.counted });
                 item.quantity = payload.counted;
                 item.updated_at = d.nowIso();
                 d.pushAction(state, item, 'adjusted', difference, note(payload.reason || 'Stock count'), by);
@@ -263,14 +311,20 @@
                 request.subject_type = 'item';
                 request.subject_id = created.id;
                 d.pushAction(state, created, 'added', created.quantity, note('New item'), by);
+                const { image: ignoredImage, ...facts } = payload.data;
+                effectAudit(state, request, 'item.created', `New item ${created.name}`, created, 'Inventory', null, facts);
                 break;
             }
             case 'item_update':
+                effectAudit(state, request, 'item.updated', `${item.name} details changed`, item, 'Inventory',
+                    Object.fromEntries(Object.entries(payload.changes).map(([field, change]) => [field, change.from ?? null])),
+                    Object.fromEntries(Object.entries(payload.changes).map(([field, change]) => [field, change.to])));
                 Object.entries(payload.changes).forEach(([field, change]) => { item[field] = change.to; });
                 item.updated_at = d.nowIso();
                 break;
             case 'item_delete':
                 d.pushAction(state, item, 'removed', -item.quantity, note(payload.reason || 'Item deleted'), by);
+                effectAudit(state, request, 'item.deleted', `${item.name} deleted`, item, 'Inventory', { name: item.name, quantity: item.quantity }, null);
                 item.deleted_at = d.nowIso();
                 break;
             case 'asset_register': {
@@ -278,16 +332,22 @@
                 state.assets.push(asset);
                 request.subject_type = 'asset';
                 request.subject_id = asset.id;
+                effectAudit(state, request, 'asset.registered', `Asset ${asset.name} registered as ${asset.tag}`, asset, 'Asset', null, { ...payload.data });
                 break;
             }
-            case 'asset_damage':
-                subjectOf(state, request).status = lastApproved(request, 'assess')?.fields?.outcome === 'repair' ? 'active' : 'damaged';
+            case 'asset_damage': {
+                const asset = subjectOf(state, request);
+                const repaired = lastApproved(request, 'assess')?.fields?.outcome === 'repair';
+                asset.status = repaired ? 'active' : 'damaged';
+                effectAudit(state, request, 'asset.status', `${asset.name} ${repaired ? 'repaired, back in use' : 'written off'}`, asset, 'Asset', { status: 'damaged' }, { status: asset.status });
                 break;
+            }
             case 'asset_disposal': {
                 const complete = lastApproved(request, 'complete');
                 const asset = subjectOf(state, request);
                 asset.status = 'disposed';
                 asset.disposal = { ...complete.fields, remark: complete.remark, date: d.dateOnly(new Date()), ref_no: request.ref_no };
+                effectAudit(state, request, 'asset.disposed', `${asset.name} disposed (${complete.fields.method})`, asset, 'Asset', { status: 'disposal_pending' }, { status: 'disposed', method: complete.fields.method });
                 break;
             }
             default:
@@ -298,7 +358,11 @@
     function onClose(state, request) {
         if (['asset_damage', 'asset_disposal'].includes(request.process) && request.payload.previous_status) {
             const asset = subjectOf(state, request);
-            if (asset) asset.status = request.payload.previous_status;
+            if (asset) {
+                const before = asset.status;
+                asset.status = request.payload.previous_status;
+                effectAudit(state, request, 'asset.status', `${asset.name} back to ${asset.status} (${request.status})`, asset, 'Asset', { status: before }, { status: asset.status });
+            }
         }
     }
 
@@ -312,11 +376,13 @@
                 step: auto.code, decision: 'auto', user_id: null, user_name: requester.name,
                 role_name: roleName(state, requester), remark: auto.reason, fields: null, created_at: d.nowIso(),
             });
+            audit(state, request, 'workflow.auto', `${stepLabel(state, request, auto.code)} done automatically: ${auto.reason}`, { by: requester });
         });
         if (result.pending === -1) {
             apply(state, request);
             Object.assign(request, { status: 'approved', current_step: null, decided_at: d.nowIso() });
             request.actions.push({ step: null, decision: 'applied', user_id: null, user_name: null, role_name: null, remark: 'Change applied', fields: null, created_at: d.nowIso() });
+            audit(state, request, 'workflow.applied', 'Approved and applied');
         } else {
             Object.assign(request, { status: 'pending', current_step: list[result.pending].code });
             assignTasks(state, request, list[result.pending]);
@@ -942,6 +1008,6 @@
     // Shared with demo-admin.js (workflow setup, team tree, transaction log, role dashboards).
     Alcea.demoWorkflow = {
         core, normaliseStep, publishedVersion, processConfig, ruleUser, signedIn, approvalLimit, summary, canAct,
-        tasksOf, closeOpenTasks, userById, FORM_STEPS, DEFAULT_DUE_DAYS,
+        tasksOf, closeOpenTasks, userById, userDeactivated, FORM_STEPS, DEFAULT_DUE_DAYS,
     };
 })(window.Alcea);

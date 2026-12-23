@@ -17,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo('/?login=1');
         // Signed-in users who open the login or register routes go straight to the dashboard.
         $middleware->redirectUsersTo('/dashboard');
+        // A deactivated user is signed out at once, even mid-session.
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnsureUserIsActive::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // A deleted or unknown item: plain message for the screens instead of Laravel's internal text.

@@ -2,6 +2,7 @@
 
 namespace App\Workflow;
 
+use App\Support\Audit;
 use App\Models\Asset;
 use App\Models\Inventory;
 use App\Models\InventoryAction;
@@ -39,6 +40,7 @@ class Effects
             $request->payload = [...$request->payload, 'previous_status' => $asset->status];
             $request->save();
             $asset->update(['status' => $request->process === 'asset_damage' ? 'damaged' : 'disposal_pending']);
+            $this->audit($request, 'asset.status', "{$asset->name} marked {$asset->status}", $asset, ['status' => $request->payload['previous_status']], ['status' => $asset->status]);
         }
     }
 
@@ -105,14 +107,18 @@ class Effects
             case 'stock_out':
                 $item = Inventory::findOrFail($request->subject_id);
                 $this->checkStock($item, $payload['change']);
+                $before = $item->quantity;
                 $item->update(['quantity' => round($item->quantity + $payload['change'], 2)]);
+                $this->audit($request, 'stock.moved', sprintf('%s %+g %s (%s)', $item->name, $payload['change'], $item->unit, $payload['reason'] ?: 'no reason'), $item, ['quantity' => $before], ['quantity' => $item->quantity]);
                 $this->log($item, 'adjusted', $payload['change'], $note($payload['reason']), $by);
                 break;
 
             case 'stock_count':
                 $item = Inventory::findOrFail($request->subject_id);
                 $difference = round($payload['counted'] - $item->quantity, 2);
+                $before = $item->quantity;
                 $item->update(['quantity' => $payload['counted']]);
+                $this->audit($request, 'stock.moved', sprintf('%s counted %g %s (%+g)', $item->name, $payload['counted'], $item->unit, $difference), $item, ['quantity' => $before], ['quantity' => $item->quantity]);
                 $this->log($item, 'adjusted', $difference, $note($payload['reason'] ?: 'Stock count'), $by);
                 break;
 
@@ -120,12 +126,15 @@ class Effects
                 $item = Inventory::create($payload['data']);
                 $request->update(['subject_type' => 'item', 'subject_id' => $item->id]);
                 $this->log($item, 'added', $item->quantity, $note('New item'), $by);
+                $this->audit($request, 'item.created', "New item {$item->name}", $item, null, collect($payload['data'])->except('image')->all());
                 break;
 
             case 'item_update':
                 $item = Inventory::findOrFail($request->subject_id);
                 $oldImage = $item->image;
                 $item->update(array_map(fn ($change) => $change['to'], $payload['changes']));
+                $this->audit($request, 'item.updated', "{$item->name} details changed", $item,
+                    array_map(fn ($change) => $change['from'] ?? null, $payload['changes']), array_map(fn ($change) => $change['to'], $payload['changes']));
                 if (array_key_exists('image', $payload['changes']) && $oldImage !== $item->image) {
                     Uploads::delete($oldImage);
                 }
@@ -134,25 +143,31 @@ class Effects
             case 'item_delete':
                 $item = Inventory::findOrFail($request->subject_id);
                 $this->log($item, 'removed', -$item->quantity, $note($payload['reason'] ?: 'Item deleted'), $by);
+                $this->audit($request, 'item.deleted', "{$item->name} deleted", $item, ['name' => $item->name, 'quantity' => $item->quantity], null);
                 $item->delete();
                 break;
 
             case 'asset_register':
                 $asset = Asset::create([...$payload['data'], 'tag' => $request->ref_no, 'status' => 'active']);
                 $request->update(['subject_type' => 'asset', 'subject_id' => $asset->id]);
+                $this->audit($request, 'asset.registered', "Asset {$asset->name} registered as {$asset->tag}", $asset, null, collect($payload['data'])->all());
                 break;
 
             case 'asset_damage':
                 $outcome = $this->stepValue($request, 'assess', 'outcome');
-                Asset::findOrFail($request->subject_id)->update(['status' => $outcome === 'repair' ? 'active' : 'damaged']);
+                $asset = Asset::findOrFail($request->subject_id);
+                $asset->update(['status' => $outcome === 'repair' ? 'active' : 'damaged']);
+                $this->audit($request, 'asset.status', "{$asset->name} ".($outcome === 'repair' ? 'repaired, back in use' : 'written off'), $asset, ['status' => 'damaged'], ['status' => $asset->status]);
                 break;
 
             case 'asset_disposal':
                 $complete = $request->actions()->where('step', 'complete')->where('decision', 'approved')->latest('id')->first();
-                Asset::findOrFail($request->subject_id)->update([
+                $asset = Asset::findOrFail($request->subject_id);
+                $asset->update([
                     'status' => 'disposed',
                     'disposal' => [...$complete->fields, 'remark' => $complete->remark, 'date' => now()->toDateString(), 'ref_no' => $request->ref_no],
                 ]);
+                $this->audit($request, 'asset.disposed', "{$asset->name} disposed ({$complete->fields['method']})", $asset, ['status' => 'disposal_pending'], ['status' => 'disposed', 'method' => $complete->fields['method']]);
                 break;
         }
     }
@@ -162,7 +177,12 @@ class Effects
     {
         $payload = $request->payload;
         if (in_array($request->process, ['asset_damage', 'asset_disposal'], true) && isset($payload['previous_status'])) {
-            Asset::whereKey($request->subject_id)->update(['status' => $payload['previous_status']]);
+            $asset = Asset::find($request->subject_id);
+            if ($asset) {
+                $before = $asset->status;
+                $asset->update(['status' => $payload['previous_status']]);
+                $this->audit($request, 'asset.status', "{$asset->name} back to {$asset->status} ({$request->status})", $asset, ['status' => $before], ['status' => $asset->status]);
+            }
         }
         if ($request->process === 'item_create') {
             Uploads::delete($payload['data']['image'] ?? null);
@@ -197,6 +217,12 @@ class Effects
             'reason_for_action' => $reason,
             'performed_by' => $by,
         ]);
+    }
+
+    private function audit(WorkflowRequest $request, string $event, string $text, ?object $subject, ?array $before, ?array $after): void
+    {
+        Audit::record($event, "{$text} · {$request->ref_no}", subject: $subject, before: $before, after: $after,
+            reference: $request->ref_no, station: $request->station);
     }
 
     private function fail(string $field, string $message): never

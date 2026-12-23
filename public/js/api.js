@@ -114,6 +114,10 @@ window.Alcea = window.Alcea || {};
         copyWorkflowVersion: (process, versionId) => request('POST', `/admin/workflows/${encodeURIComponent(process)}/versions/${encodeURIComponent(versionId)}/copy`),
         saveSettings: (fields) => request('PATCH', '/admin/workflows/limit', fields),
 
+        // Transaction log (logs.view). The CSV is a plain link: exportLogsUrl() builds it with the filters.
+        listLogs: (filters = {}) => request('GET', `/admin/logs/data${toQuery(filters)}`),
+        exportLogsUrl: (filters = {}) => `/admin/logs/export${toQuery(filters)}`,
+
         // Requests (approvals). act() takes FormData when a photo is attached (disposal proof).
         listRequests: (filters = {}) => request('GET', `/requests/list${toQuery(filters)}`),
         requestCounts: () => request('GET', '/requests/counts'),
