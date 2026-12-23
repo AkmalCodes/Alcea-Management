@@ -126,6 +126,9 @@ window.Alcea = window.Alcea || {};
         cancelRequest: (id, remark) => request('POST', `/requests/${encodeURIComponent(id)}/cancel`, { remark }),
         resubmitRequest: (id, fields) => request('POST', `/requests/${encodeURIComponent(id)}/resubmit`, fields),
 
+        // Tasks inbox
+        listTasks: (filters = {}) => request('GET', `/tasks/data${toQuery(filters)}`),
+
         // Assets
         listAssets: (filters = {}) => request('GET', `/assets${toQuery(filters)}`),
         getAsset: (id) => request('GET', `/assets/${encodeURIComponent(id)}/data`),

@@ -37,6 +37,7 @@ class BuildDemo extends Command
         'admin.workflows' => 'admin/workflows/index.html',
         'admin.logs' => 'admin/logs/index.html',
         'requests.index' => 'requests/index.html',
+        'tasks.index' => 'tasks/index.html',
         'requests.show' => 'requests/view/index.html',
         'assets.index' => 'assets/index.html',
         'assets.show' => 'assets/view/index.html',

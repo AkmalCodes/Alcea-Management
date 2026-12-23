@@ -9,7 +9,7 @@
     <div class="page-head d-flex flex-wrap justify-content-between align-items-end gap-3">
         <div>
             <h1>Welcome back, <span class="accent" data-user-name>{{ $alcea['demo'] ? '' : auth()->user()?->name }}</span></h1>
-            <p>Here is what needs attention in the kitchen today.</p>
+            <p id="dashboard-intro">Here is what needs your attention today.</p>
         </div>
         <button type="button" class="btn-alcea" data-add-item data-permission="stock.request" hidden>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2"/></svg>
@@ -17,8 +17,18 @@
         </button>
     </div>
 
-    {{-- Totals --}}
-    <div class="row g-3">
+    {{--
+        Cards are chosen by permission (DashboardController::cards): each block below has data-card and
+        stays hidden unless the server lists it, so a barista, a manager, the inspector and the owner each
+        see what they work with. Quick links show only what the user may do.
+    --}}
+    <section class="soft-card mb-3" data-card="quick_links" aria-labelledby="quick-title">
+        <div class="soft-card-header"><h2 id="quick-title">Quick links</h2></div>
+        <div class="soft-card-body pt-1"><div class="quick-links" id="quick-links"></div></div>
+    </section>
+
+    {{-- Totals (owner) --}}
+    <div class="row g-3" data-card="owner" hidden>
         <div class="col-6 col-lg-3">
             <a class="soft-card stat-card" href="{{ $alcea['links']['inventory'] }}">
                 <span class="stat-icon"><svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.19.04a.5.5 0 0 0-.38 0L1.25 2.7.5 3v9.71l7.31 2.93a.5.5 0 0 0 .38 0L15.5 12.7V3zM8 1.04 13.83 3.4 8 5.73 2.17 3.4zM1.5 4.14l6 2.4v8.2l-6-2.4zm7 10.6v-8.2l6-2.4v8.2z"/></svg></span>
@@ -45,8 +55,8 @@
         </div>
     </div>
 
-    {{-- Stock by category --}}
-    <div class="soft-card mt-3">
+    {{-- Stock by category (owner) --}}
+    <div class="soft-card mt-3" data-card="owner" hidden>
         <div class="soft-card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <strong class="brand-font">Stock by category</strong>
@@ -56,20 +66,65 @@
         </div>
     </div>
 
+    {{-- Owner insights --}}
+    <div class="row g-3 mt-0" data-card="owner" hidden>
+        <div class="col-lg-4">
+            <section class="soft-card h-100" aria-labelledby="per-process-title">
+                <div class="soft-card-header"><h2 id="per-process-title">Requests this month</h2></div>
+                <div class="soft-card-body pt-1" id="per-process"></div>
+            </section>
+        </div>
+        <div class="col-lg-4">
+            <section class="soft-card h-100" aria-labelledby="no-receiver-title">
+                <div class="soft-card-header"><h2 id="no-receiver-title">No receiver <span class="tag danger ms-1" id="no-receiver-count">0</span></h2>
+                    <a class="small" href="{{ $alcea['links']['workflows'] }}">Workflows</a></div>
+                <div class="soft-card-body pt-1" id="no-receiver"></div>
+            </section>
+        </div>
+        <div class="col-lg-4">
+            <section class="soft-card h-100" aria-labelledby="slowest-title">
+                <div class="soft-card-header"><h2 id="slowest-title">Slowest to act</h2></div>
+                <div class="soft-card-body pt-1" id="slowest"></div>
+            </section>
+        </div>
+    </div>
+
     <div class="row g-3 mt-0">
-        {{-- Requests waiting for me --}}
-        <div class="col-lg-6">
+        {{-- My tasks --}}
+        <div class="col-lg-6" data-card="tasks">
             <section class="soft-card h-100">
                 <div class="soft-card-header">
                     <h2>Waiting for you <span class="tag amber ms-1" id="tasks-count">–</span></h2>
-                    <a class="small" href="{{ $alcea['links']['requests'] }}">All requests</a>
+                    <a class="small" href="{{ $alcea['links']['tasks'] }}">All my tasks</a>
                 </div>
                 <div class="soft-card-body pt-1" id="tasks-list"><div class="skeleton" style="height:140px"></div></div>
             </section>
         </div>
 
+        {{-- Team (people who report to me) --}}
+        <div class="col-lg-6" data-card="team" hidden>
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>My team <span class="item-sub small ms-1" id="team-people"></span></h2>
+                    <a class="small" href="{{ $alcea['links']['requests'] }}?tab=all">All requests</a>
+                </div>
+                <div class="soft-card-body pt-1" id="team-card"></div>
+            </section>
+        </div>
+
+        {{-- Inspector: assets --}}
+        <div class="col-lg-6" data-card="assets" hidden>
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>Assets to inspect <span class="tag amber ms-1" id="inspect-count">0</span></h2>
+                    <a class="small" href="{{ $alcea['links']['assets'] }}">All assets</a>
+                </div>
+                <div class="soft-card-body pt-1" id="assets-card"></div>
+            </section>
+        </div>
+
         {{-- ARIMA forecast --}}
-        <div class="col-lg-6">
+        <div class="col-lg-6" data-card="stock" hidden>
             <section class="soft-card h-100">
                 <div class="soft-card-header">
                     <h2>Forecast this month</h2>
@@ -80,7 +135,7 @@
         </div>
     </div>
 
-    <div class="row g-3 mt-0">
+    <div class="row g-3 mt-0" data-card="stock" hidden>
         {{-- Reorder list --}}
         <div class="col-lg-6">
             <section class="soft-card h-100">
@@ -104,8 +159,17 @@
         </div>
     </div>
 
+    {{-- Latest log lines in my scope --}}
+    <section class="soft-card mt-3" data-card="logs" hidden>
+        <div class="soft-card-header">
+            <h2>Latest in the log</h2>
+            <a class="small" href="{{ $alcea['links']['logs'] }}">Transaction log</a>
+        </div>
+        <div class="soft-card-body pt-1" id="log-card"></div>
+    </section>
+
     {{-- Activity --}}
-    <section class="soft-card mt-3">
+    <section class="soft-card mt-3" data-card="stock" hidden>
         <div class="soft-card-header">
             <h2>Recent activity</h2>
             <span class="item-sub small">Last 7 days</span>

@@ -670,3 +670,18 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
 .team-tree ul { list-style: none; margin: 0; padding-left: 1.1rem; border-left: 1px solid var(--alcea-tint-strong); }
 .team-tree > ul { padding-left: 0; border-left: 0; }
 .team-tree li { padding: 0.2rem 0; font-size: 0.9rem; }
+
+/* ===== Role dashboards ===== */
+.quick-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem; }
+.quick-link { display: flex; flex-direction: column; gap: 0.1rem; text-align: left; padding: 0.65rem 0.8rem; border-radius: var(--alcea-radius-lg);
+    border: 1px solid var(--alcea-tint-strong); background: #fff; color: var(--alcea-text); text-decoration: none; }
+.quick-link:hover { background: var(--alcea-tint); color: var(--alcea-text); box-shadow: inset 3px 0 0 var(--alcea-green); }
+.quick-link strong { font-size: 0.92rem; }
+.team-counts { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.team-count { display: inline-flex; align-items: center; gap: 0.35rem; }
+.bar-list { list-style: none; margin: 0; padding: 0; }
+.bar-list li { display: grid; grid-template-columns: 7.5rem 1fr 2rem; align-items: center; gap: 0.5rem; padding: 0.25rem 0; font-size: 0.85rem; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 0.6rem; background: var(--alcea-tint); border-radius: 4px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; background: var(--alcea-green); border-radius: 0 4px 4px 0; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; }

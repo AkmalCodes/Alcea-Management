@@ -419,5 +419,154 @@
         },
     });
 
-    Alcea.demoAdmin = { setupOverview, setupDetail, teamIds, visibleUserIds };
+    // ---------- role dashboards (same as DashboardController) ----------
+    const core = w.core;
+    const stepLabelOf = (state, request, step) => {
+        if (step === null) return 'Resubmit';
+        const version = state.workflowVersions.find((row) => row.id === request.workflow_version_id) || w.publishedVersion(state, request.process);
+        return version.steps.find((row) => row.code === step)?.label || step;
+    };
+
+    function dashboardCards(state, user) {
+        const client = d.toClient(state, user);
+        const can = (permission) => client.permissions.includes(permission);
+        const cards = ['quick_links', 'tasks'];
+        if (Object.values(processes()).some((config) => can(config.raise))) cards.push('my_requests');
+        if (can('stock.request') || can('stock.verify')) cards.push('stock');
+        if (state.users.some((other) => other.reports_to === user.id)) cards.push('team');
+        if (can('asset.inspect')) cards.push('assets');
+        if (can('logs.view')) cards.push('logs');
+        if (can('roles.manage')) cards.push('owner');
+        return cards;
+    }
+
+    const original = { dashboard: LocalApi.dashboard };
+
+    Object.assign(LocalApi, {
+        async dashboard(activityPage = 1) {
+            const base = await original.dashboard(activityPage);
+            const state = d.load();
+            const user = w.signedIn(state);
+            const cards = dashboardCards(state, user);
+            const station = user.station || null;
+            const result = { cards, tasks: base.tasks };
+            if (cards.includes('my_requests')) result.my_requests = base.my_requests;
+
+            if (cards.includes('stock') || cards.includes('owner')) {
+                const here = (item) => !station || item.station === station;
+                const weekAgo = new Date(Date.now() - 7 * d.day).toISOString();
+                const recent = state.actions.filter((action) => action.created_at >= weekAgo)
+                    .filter((action) => here(state.items.find((item) => item.id === action.inventory_id) || {}))
+                    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                    .map((action) => ({ ...action, inventory: d.present(state.items.find((item) => item.id === action.inventory_id)) }));
+                const activity = d.paginate(recent, activityPage, 8);
+                Object.assign(result, {
+                    station,
+                    totals: base.totals,
+                    categories: base.categories,
+                    low_stock: base.low_stock.filter(here),
+                    expiring: base.expiring.filter(here),
+                    forecast: base.forecast.filter((row) => here(state.items.find((item) => item.id === row.id) || {})),
+                    activity: { items: activity.items, meta: activity.meta },
+                });
+            }
+
+            if (cards.includes('team')) {
+                const ids = teamIds(state, user.id);
+                const theirs = state.requests.filter((request) => ids.includes(request.requested_by));
+                const now = d.nowIso();
+                const overdue = (state.tasks || []).filter((task) => ids.includes(task.user_id) && task.status === 'open' && task.due_at < now)
+                    .sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, 6)
+                    .map((task) => {
+                        const request = state.requests.find((row) => row.id === task.request_id);
+                        return {
+                            request_id: request.id, ref_no: request.ref_no, process_label: label(request.process),
+                            step_label: stepLabelOf(state, request, task.step), user_name: w.userById(state, task.user_id).name,
+                            due_at: task.due_at, overdue_days: Math.max(1, Math.ceil((Date.now() - new Date(task.due_at).getTime()) / 86400000)),
+                        };
+                    });
+                result.team = {
+                    people: ids.length,
+                    counts: Object.fromEntries(['pending', 'returned', 'approved', 'rejected', 'cancelled'].map((status) => [status, theirs.filter((row) => row.status === status).length])),
+                    requests: theirs.filter((row) => ['pending', 'returned'].includes(row.status)).sort((a, b) => b.id - a.id).slice(0, 5).map((row) => w.summary(state, row, user)),
+                    overdue_tasks: overdue,
+                };
+            }
+
+            if (cards.includes('assets')) {
+                result.assets = {
+                    waiting: state.assets.filter((asset) => asset.status === 'disposal_pending').sort((a, b) => a.name.localeCompare(b.name)).slice(0, 6)
+                        .map((asset) => ({ id: asset.id, tag: asset.tag, name: asset.name, station: asset.station })),
+                    recent: state.requests.flatMap((request) => request.actions.filter((action) => action.step === 'inspect' && action.decision === 'approved')
+                        .map((action) => ({ request_id: request.id, ref_no: request.ref_no, summary: request.summary, user_name: action.user_name, remark: action.remark, created_at: action.created_at })))
+                        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5),
+                };
+            }
+
+            if (cards.includes('logs')) {
+                const visible = visibleUserIds(state, user);
+                result.logs = (state.auditLogs || []).filter((log) => visible === null || visible.includes(log.user_id))
+                    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id).slice(0, 6)
+                    .map((log) => ({ id: log.id, occurred_at: log.occurred_at, summary: log.summary, user_name: log.user_name, group_label: LOG_GROUPS[log.group] || log.group }));
+            }
+
+            if (cards.includes('owner')) {
+                const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+                const open = (state.tasks || []).filter((task) => task.status === 'open');
+                const byUser = {};
+                open.forEach((task) => { (byUser[task.user_id] = byUser[task.user_id] || []).push(task); });
+                result.owner = {
+                    per_process: Object.entries(processes()).map(([code, config]) => ({
+                        code, label: config.label, count: state.requests.filter((row) => row.process === code && row.created_at >= monthStart.toISOString()).length,
+                    })),
+                    no_receiver: state.requests.filter((row) => row.status === 'pending').map((row) => w.summary(state, row, user)).filter((row) => row.no_receiver),
+                    slowest: Object.entries(byUser).map(([id, tasks]) => ({
+                        user_name: w.userById(state, Number(id)).name,
+                        open: tasks.length,
+                        overdue: tasks.filter((task) => core.isOverdue(task, d.nowIso())).length,
+                        oldest_days: Math.max(...tasks.map((task) => Math.floor((Date.now() - new Date(task.created_at).getTime()) / 86400000))),
+                    })).sort((a, b) => b.oldest_days - a.oldest_days).slice(0, 5),
+                    people: { active: state.users.filter((row) => row.active !== false).length, inactive: state.users.filter((row) => row.active === false).length },
+                };
+            }
+            return result;
+        },
+
+        // ---------- Tasks inbox (same as TaskController) ----------
+        async listTasks(filters = {}) {
+            await d.wait();
+            d.requireUser();
+            const state = d.load();
+            const user = w.signedIn(state);
+            const tab = ['open', 'overdue', 'done'].includes(filters.tab) ? filters.tab : 'open';
+            const now = d.nowIso();
+            const mine = (state.tasks || []).filter((task) => task.user_id === user.id);
+            const pick = {
+                open: () => mine.filter((task) => task.status === 'open').sort((a, b) => a.due_at.localeCompare(b.due_at)),
+                overdue: () => mine.filter((task) => task.status === 'open' && task.due_at < now).sort((a, b) => a.due_at.localeCompare(b.due_at)),
+                done: () => mine.filter((task) => task.status !== 'open').sort((a, b) => String(b.acted_at || b.created_at).localeCompare(String(a.acted_at || a.created_at)) || b.id - a.id),
+            };
+            const page = d.paginate(pick[tab](), filters.page, 15);
+            return {
+                tab,
+                items: page.items.map((task) => {
+                    const request = state.requests.find((row) => row.id === task.request_id);
+                    return {
+                        id: task.id, status: task.status, step: task.step, step_label: stepLabelOf(state, request, task.step),
+                        due_at: task.due_at, overdue: core.isOverdue(task, now),
+                        age_days: Math.floor((Date.now() - new Date(task.created_at).getTime()) / 86400000),
+                        acted_at: task.acted_at, closed_reason: task.closed_reason, created_at: task.created_at,
+                        request: {
+                            id: request.id, ref_no: request.ref_no, process_label: label(request.process), summary: request.summary,
+                            status: request.status, requester: w.userById(state, request.requested_by).name, station: request.station,
+                        },
+                    };
+                }),
+                meta: page.meta,
+                counts: { open: pick.open().length, overdue: pick.overdue().length, done: pick.done().length },
+            };
+        },
+    });
+
+    Alcea.demoAdmin = { setupOverview, setupDetail, teamIds, visibleUserIds, dashboardCards };
 })(window.Alcea);

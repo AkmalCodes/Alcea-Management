@@ -498,6 +498,11 @@ window.Alcea = window.Alcea || {};
                 badge.hidden = total === 0;
                 badge.title = `${counts.tasks} waiting for you${counts.returned ? `, ${counts.returned} returned to you` : ''}`;
             });
+            document.querySelectorAll('[data-badge="returned"]').forEach((badge) => {
+                badge.textContent = String(counts.returned);
+                badge.hidden = counts.returned === 0;
+                badge.title = `${counts.returned} of your requests returned for changes`;
+            });
         } catch (error) {
             // The badge is a hint only; the page works without it.
         }

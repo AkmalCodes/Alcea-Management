@@ -8,6 +8,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\RequestController;
+use App\Http\Controllers\TaskController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +35,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/inventory/{inventory}/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');
     Route::post('/inventory/{inventory}/count', [InventoryController::class, 'count'])->name('inventory.count');
     Route::delete('/inventory/{inventory}', [InventoryController::class, 'destroy'])->name('inventory.destroy');
+
+    // ================== Tasks inbox ==================
+    Route::get('/tasks', [TaskController::class, 'view'])->name('tasks.index');
+    Route::get('/tasks/data', [TaskController::class, 'data'])->name('tasks.data');
 
     // ================== Requests (approvals) ==================
     Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
