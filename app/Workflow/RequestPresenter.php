@@ -7,23 +7,26 @@ use App\Models\Inventory;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkflowRequest;
+use App\Models\WorkflowTask;
 use App\Support\Permissions;
 
 /**
  * A request as the screens need it (same shape as presentRequest() in public/js/demo-workflow.js):
- * labels, the route with the state of every step, who it is waiting for, the history, and what
- * the signed-in user may do with it.
+ * labels, the route with the state of every step, its tasks (who it is waiting for, due, overdue),
+ * the history, and what the signed-in user may do with it.
  */
 class RequestPresenter
 {
-    private ?\Illuminate\Support\Collection $team = null;
-
     public function __construct(private WorkflowService $workflow) {}
 
     public function summary(WorkflowRequest $request, User $viewer): array
     {
         $config = $request->processConfig();
         $current = $request->currentStepConfig();
+        $request->loadMissing('tasks.user');
+        $waiting = $this->openOnCurrentStep($request);
+        $mine = $request->tasks->first(fn (WorkflowTask $task) => $task->user_id === $viewer->id && $task->status === WorkflowTask::OPEN
+            && ($task->step === null || $task->step === $request->current_step));
 
         return [
             'id' => $request->id,
@@ -39,11 +42,14 @@ class RequestPresenter
             'value' => $request->value,
             'current_step' => $request->current_step,
             'current_step_label' => $current['label'] ?? null,
-            'waiting_for' => array_map(fn (User $user) => $user->name, $this->workflow->actors($request, $this->team())),
+            'waiting_for' => $waiting->map(fn (WorkflowTask $task) => $task->user->name)->sort()->values()->all(),
+            // Pending but nobody holds a task (everyone who could receive it is inactive or the setup names no one).
+            'no_receiver' => $request->status === WorkflowRequest::PENDING && $waiting->isEmpty(),
+            'my_task' => $mine ? $this->task($mine) : null,
             'requester' => ['id' => $request->requester->id, 'name' => $request->requester->name],
             'created_at' => $request->created_at?->toISOString(),
             'decided_at' => $request->decided_at?->toISOString(),
-            'can_act' => $this->workflow->canAct($request, $viewer),
+            'can_act' => $request->status === WorkflowRequest::PENDING && $mine !== null && $mine->step !== null,
         ];
     }
 
@@ -58,6 +64,11 @@ class RequestPresenter
             'payload' => $request->payload,
             'subject_name' => $this->subjectName($request),
             'steps' => $this->steps($request),
+            'tasks' => $request->tasks->map(fn (WorkflowTask $task) => [
+                ...$this->task($task),
+                'step_label' => $task->step ? ($labels[$task->step] ?? $task->step) : 'Resubmit',
+                'user_name' => $task->user->name,
+            ])->all(),
             'approval_limit' => Setting::approvalLimit(),
             'actions' => $request->actions->map(fn ($action) => [
                 'step' => $action->step,
@@ -72,12 +83,7 @@ class RequestPresenter
             'can_cancel' => $isRequester && $request->isOpen(),
             'can_resubmit' => $isRequester && $request->status === WorkflowRequest::RETURNED,
             // Extra fields the current step asks for (the screen shows the matching form).
-            'step_form' => $request->status === WorkflowRequest::PENDING ? match ("{$request->process}.{$request->current_step}") {
-                'asset_damage.assess' => 'assess',
-                'asset_disposal.inspect' => 'inspect',
-                'asset_disposal.complete' => 'complete',
-                default => null,
-            } : null,
+            'step_form' => $request->status === WorkflowRequest::PENDING ? ($request->currentStepConfig()['form'] ?? null) : null,
         ];
     }
 
@@ -114,8 +120,28 @@ class RequestPresenter
         };
     }
 
-    private function team(): \Illuminate\Support\Collection
+    /** One task as the screens show it (same shape in the demo). */
+    public function task(WorkflowTask $task): array
     {
-        return $this->team ??= User::with('role')->orderBy('name')->get();
+        return [
+            'id' => $task->id,
+            'step' => $task->step,
+            'status' => $task->status,
+            'due_at' => $task->due_at?->toISOString(),
+            'overdue' => $task->isOverdue(),
+            'age_days' => $task->ageDays(),
+            'acted_at' => $task->acted_at?->toISOString(),
+            'closed_reason' => $task->closed_reason,
+            'created_at' => $task->created_at?->toISOString(),
+        ];
+    }
+
+    private function openOnCurrentStep(WorkflowRequest $request): \Illuminate\Support\Collection
+    {
+        if ($request->status !== WorkflowRequest::PENDING) {
+            return collect();
+        }
+
+        return $request->tasks->filter(fn (WorkflowTask $task) => $task->status === WorkflowTask::OPEN && $task->step === $request->current_step)->values();
     }
 }

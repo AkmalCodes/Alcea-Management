@@ -38,12 +38,12 @@ class RequestController extends Controller
         $user = $request->user();
         $tab = $request->query('tab', 'tasks');
         $status = $request->query('status');
-        $query = WorkflowRequest::with('requester.role')->latest('id');
+        $query = WorkflowRequest::with('requester.role', 'tasks.user')->latest('id');
 
         $rows = match ($tab) {
             'mine' => $query->where('requested_by', $user->id)->get(),
             'all' => self::seesAll($user) ? $query->get() : collect(),
-            default => $query->where('status', WorkflowRequest::PENDING)->get()->filter(fn ($row) => $this->workflow->canAct($row, $user)),
+            default => self::waitingFor($query, $user)->get(),
         };
         if ($status && in_array($status, ['pending', 'returned', 'approved', 'rejected', 'cancelled'], true)) {
             $rows = $rows->where('status', $status);
@@ -71,10 +71,18 @@ class RequestController extends Controller
     public function counts(User $user): array
     {
         return [
-            'tasks' => WorkflowRequest::where('status', WorkflowRequest::PENDING)->with('requester.role')->get()
-                ->filter(fn ($row) => $this->workflow->canAct($row, $user))->count(),
+            'tasks' => self::waitingFor(WorkflowRequest::query(), $user)->count(),
             'returned' => WorkflowRequest::where('requested_by', $user->id)->where('status', WorkflowRequest::RETURNED)->count(),
         ];
+    }
+
+    /** Pending requests where the user holds an open task on the current step. */
+    public static function waitingFor(\Illuminate\Database\Eloquent\Builder $query, User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('status', WorkflowRequest::PENDING)->whereHas('tasks', fn ($tasks) => $tasks
+            ->where('user_id', $user->id)
+            ->where('status', \App\Models\WorkflowTask::OPEN)
+            ->whereColumn('workflow_tasks.step', 'workflow_requests.current_step'));
     }
 
     public function countsJson(Request $request): JsonResponse

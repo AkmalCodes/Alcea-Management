@@ -148,4 +148,32 @@ class WorkflowTasksTest extends TestCase
         $this->assertSame($v2->id, WorkflowRequest::find($second)->workflow_version_id);
         $this->assertSame(['Aisyah Rahman' => 'open'], $this->tasksOf($second, 'approve'));
     }
+
+    public function test_screens_get_tasks_due_dates_and_the_no_receiver_flag(): void
+    {
+        $id = $this->raiseStockIn(4);
+        $manager = $this->member('manager@alcea.test');
+
+        $this->actingAs($manager)->getJson("/requests/$id/data")
+            ->assertJsonPath('request.can_act', true)
+            ->assertJsonPath('request.no_receiver', false)
+            ->assertJsonPath('request.my_task.status', 'open')
+            ->assertJsonPath('request.my_task.overdue', false)
+            ->assertJsonCount(2, 'request.tasks')
+            ->assertJsonPath('request.tasks.0.step_label', 'Verify');
+
+        // Past due: shown as overdue in the request, the waiting list and the dashboard.
+        WorkflowTask::where('workflow_request_id', $id)->update(['due_at' => now()->subDay()]);
+        $this->actingAs($manager)->getJson("/requests/$id/data")->assertJsonPath('request.my_task.overdue', true);
+        $this->actingAs($manager)->getJson('/requests/list?tab=tasks')->assertJsonPath('meta.total', 1)->assertJsonPath('counts.tasks', 1);
+        $this->actingAs($manager)->getJson('/dashboard/data')->assertJsonPath('tasks.total', 1)->assertJsonPath('tasks.overdue', 1);
+
+        // Nobody can receive it: flagged for the Employer.
+        User::whereIn('email', ['owner@alcea.test', 'manager@alcea.test'])->update(['active' => false]);
+        $lonely = $this->raiseStockIn(4);
+        User::where('email', 'owner@alcea.test')->update(['active' => true]);
+        $this->actingAs($this->member('owner@alcea.test'))->getJson("/requests/$lonely/data")
+            ->assertJsonPath('request.no_receiver', true)
+            ->assertJsonPath('request.waiting_for', []);
+    }
 }

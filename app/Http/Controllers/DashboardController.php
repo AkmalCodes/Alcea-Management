@@ -6,7 +6,6 @@ use App\Models\Inventory;
 use App\Models\InventoryAction;
 use App\Models\WorkflowRequest;
 use App\Workflow\RequestPresenter;
-use App\Workflow\WorkflowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -57,15 +56,18 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** Requests waiting for the signed-in user (count + the first five). */
+    /** Requests where the signed-in user holds an open task (count, overdue count, the oldest five). */
     private function tasks(Request $request): array
     {
-        $workflow = app(WorkflowService::class);
         $presenter = app(RequestPresenter::class);
-        $rows = WorkflowRequest::with('requester.role')->where('status', WorkflowRequest::PENDING)->oldest('id')->get()
-            ->filter(fn ($row) => $workflow->canAct($row, $request->user()))->values();
+        $rows = RequestController::waitingFor(WorkflowRequest::with('requester.role', 'tasks.user'), $request->user())->oldest('id')->get()
+            ->map(fn ($row) => $presenter->summary($row, $request->user()));
 
-        return ['total' => $rows->count(), 'items' => $rows->take(5)->map(fn ($row) => $presenter->summary($row, $request->user()))->values()];
+        return [
+            'total' => $rows->count(),
+            'overdue' => $rows->filter(fn ($row) => $row['my_task']['overdue'] ?? false)->count(),
+            'items' => $rows->take(5)->values(),
+        ];
     }
 
     /**
