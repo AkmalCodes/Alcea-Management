@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Kitchen inventory')
+@section('title', 'Café management')
 @section('page', 'home')
 
 @section('content')
