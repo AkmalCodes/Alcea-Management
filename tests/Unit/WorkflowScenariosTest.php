@@ -121,4 +121,33 @@ class WorkflowScenariosTest extends TestCase
     {
         $this->assertSame($case['expected'], Rules::isOverdue(['status' => $case['status'], 'due_at' => $case['due_at']], $case['now']));
     }
+
+    public static function setupCases(): array
+    {
+        $cases = [];
+        foreach (self::load('tests/scenarios/workflow.json')['setup'] as $case) {
+            $cases[$case['name']] = [$case];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('setupCases')]
+    public function test_setup_validation(array $case): void
+    {
+        $config = self::load('config/workflows.json');
+        $inactive = $case['inactive'] ?? [];
+        $users = [];
+        foreach (array_keys(self::load('tests/scenarios/workflow.json')['users']) as $name) {
+            $users[] = [...$this->user($name), 'active' => ! in_array($name, $inactive, true)];
+        }
+        $result = Rules::validateSetup($case['steps'], [
+            'required' => $case['required'],
+            'permissions' => array_keys($config['permissions']),
+            'users' => $users,
+            'stations' => $config['stations'],
+        ]);
+        $this->assertSame($case['errors'], $result['errors'], 'errors');
+        $this->assertSame($case['warnings'], $result['warnings'], 'warnings');
+    }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessController;
+use App\Http\Controllers\Admin\WorkflowSetupController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
@@ -59,6 +60,17 @@ Route::middleware('auth')->group(function () {
         Route::patch('/roles/{role}', [AccessController::class, 'updateRole'])->name('roles.update');
         Route::delete('/roles/{role}', [AccessController::class, 'destroyRole'])->name('roles.destroy');
         Route::patch('/users/{user}', [AccessController::class, 'updateUser'])->name('users.update');
-        Route::patch('/settings', [AccessController::class, 'updateSettings'])->name('settings.update');
+    });
+
+    // ================== Workflow setup (workflow.manage) ==================
+    Route::middleware('can:workflow.manage')->prefix('admin/workflows')->name('admin.workflows.')->group(function () {
+        Route::get('/', [WorkflowSetupController::class, 'view'])->name('index');
+        Route::get('/data', [WorkflowSetupController::class, 'data'])->name('data');
+        Route::patch('/limit', [WorkflowSetupController::class, 'saveLimit'])->name('limit');
+        Route::get('/{process}/data', [WorkflowSetupController::class, 'show'])->name('show');
+        Route::put('/{process}/draft', [WorkflowSetupController::class, 'saveDraft'])->name('draft');
+        Route::delete('/{process}/draft', [WorkflowSetupController::class, 'discard'])->name('discard');
+        Route::post('/{process}/publish', [WorkflowSetupController::class, 'publish'])->name('publish');
+        Route::post('/{process}/versions/{version}/copy', [WorkflowSetupController::class, 'copy'])->name('copy');
     });
 });

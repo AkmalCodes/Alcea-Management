@@ -17,7 +17,9 @@
         "asset.inspect": "Inspect and certify an asset before disposal",
         "asset.approve": "Approve asset registration and disposal",
         "asset.dispose.complete": "Record a completed disposal for their station",
-        "roles.manage": "Manage roles, team members and the approval limit"
+        "roles.manage": "Manage roles and team members",
+        "workflow.manage": "Set up workflow steps and the approval limit",
+        "logs.view": "View the transaction log (own and their team's)"
     },
 
     "roles": {
@@ -37,7 +39,7 @@
             "label": "Manager",
             "description": "Runs a station. Verifies requests and gives the final OK on small ones.",
             "system": true,
-            "permissions": ["stock.request", "stock.verify", "asset.register", "asset.damage.report", "asset.assess", "asset.dispose.complete"]
+            "permissions": ["stock.request", "stock.verify", "asset.register", "asset.damage.report", "asset.assess", "asset.dispose.complete", "logs.view"]
         },
         "inspector": {
             "label": "Inspector",

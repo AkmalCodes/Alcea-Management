@@ -1,6 +1,6 @@
 /*
  * Team & roles (Employer only): change a team member's role or station straight from the list,
- * create / edit / delete roles in the role sheet, and set the approval limit.
+ * create / edit / delete roles in the role sheet. (The approval limit moved to Workflows.)
  * Every call returns the whole page state again, so the screen never drifts from the data.
  */
 document.addEventListener('alcea:ready', () => {
@@ -12,7 +12,6 @@ document.addEventListener('alcea:ready', () => {
 
     const teamList = document.getElementById('team-list');
     const roleList = document.getElementById('role-list');
-    const limitForm = document.getElementById('limit-form');
     const roleForm = document.getElementById('role-form');
     const permissionBox = document.getElementById('role-permissions');
     const deleteButton = roleForm.querySelector('[data-delete-role]');
@@ -59,7 +58,6 @@ document.addEventListener('alcea:ready', () => {
         state = next;
         renderTeam();
         renderRoles();
-        limitForm.approval_limit.value = state.approval_limit;
     }
 
     async function load() {
@@ -148,19 +146,6 @@ document.addEventListener('alcea:ready', () => {
         } catch (error) {
             ui.toast(error.message, 'error');
             ui.openSheet('role-sheet');
-        }
-    });
-
-    // ---------- approval limit ----------
-    limitForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        ui.clearErrors(limitForm);
-        try {
-            const result = await api.saveSettings({ approval_limit: limitForm.approval_limit.value });
-            render(result);
-            ui.toast(result.message);
-        } catch (error) {
-            ui.showErrors(limitForm, error);
         }
     });
 

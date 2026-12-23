@@ -147,6 +147,87 @@ class Rules
             ->modify("+{$days} days")->format('Y-m-d\TH:i:s.v\Z');
     }
 
+    /**
+     * Checks a process's steps before they are saved in workflow setup (same as workflow-core.js).
+     * context: required (form step codes that must stay), permissions (codes),
+     * users ([id, permissions, station, active]), stations (code => label).
+     *
+     * @return array{errors: array<int, array{step: ?int, field: string, message: string}>, warnings: array<int, string>}
+     */
+    public static function validateSetup(array $steps, array $context): array
+    {
+        $errors = [];
+        $warnings = [];
+        $add = function (?int $step, string $field, string $message) use (&$errors) {
+            $errors[] = ['step' => $step, 'field' => $field, 'message' => $message];
+        };
+        if ($steps === []) {
+            $add(null, 'steps', 'A workflow needs at least one step.');
+        }
+        foreach ($context['required'] ?? [] as $code) {
+            if (! in_array($code, array_column($steps, 'code'), true)) {
+                $add(null, 'steps', "The \"{$code}\" step cannot be removed: its form records the details this process needs.");
+            }
+        }
+
+        $seen = [];
+        foreach (array_values($steps) as $index => $step) {
+            $label = trim((string) ($step['label'] ?? ''));
+            if ($label === '' || mb_strlen($label) > 40) {
+                $add($index, 'label', 'Give the step a name (up to 40 characters).');
+            }
+            if (in_array($step['code'] ?? null, $seen, true)) {
+                $add($index, 'code', "Two steps share the code \"{$step['code']}\".");
+            }
+            $seen[] = $step['code'] ?? null;
+
+            $receiver = $step['receiver'] ?? [];
+            $receiverOk = true;
+            if (($receiver['type'] ?? null) === 'user') {
+                $person = collect($context['users'])->firstWhere('id', (int) ($receiver['user_id'] ?? 0));
+                if (! $person || ($person['active'] ?? true) === false) {
+                    $add($index, 'user_id', 'Pick an active person.');
+                    $receiverOk = false;
+                }
+                if (! in_array($receiver['fallback'] ?? null, $context['permissions'], true)) {
+                    $add($index, 'fallback', 'Pick a fallback permission for when this person is away.');
+                    $receiverOk = false;
+                }
+            } elseif (! in_array($receiver['permission'] ?? null, $context['permissions'], true)) {
+                $add($index, 'permission', 'Pick the permission that receives this step.');
+                $receiverOk = false;
+            }
+            if (! in_array($step['when'] ?? null, ['always', 'over_limit'], true)) {
+                $add($index, 'when', 'Pick when this step applies.');
+            }
+            if (! in_array($step['self'] ?? null, ['skip', 'owner', 'never', 'allow'], true)) {
+                $add($index, 'self', 'Pick what happens when the requester could act on it.');
+            }
+            $due = $step['due_days'] ?? null;
+            if (! is_int($due) && ! (is_numeric($due) && (string) (int) $due === (string) $due) || (int) $due < 1 || (int) $due > 30) {
+                $add($index, 'due_days', 'Due days must be a whole number from 1 to 30.');
+            }
+            if (! is_array($step['outcomes'] ?? null) || array_diff($step['outcomes'], ['approve', 'return', 'reject']) !== []) {
+                $add($index, 'outcomes', 'Unknown outcome.');
+            }
+
+            // A named person always has a fallback, so only permission steps can end up with nobody.
+            if ($receiverOk && ($receiver['type'] ?? null) !== 'user') {
+                $active = array_filter($context['users'], fn (array $user) => ($user['active'] ?? true) !== false);
+                $stations = ! empty($step['station']) ? array_keys($context['stations']) : [null];
+                foreach ($stations as $station) {
+                    $anyone = array_filter($active, fn (array $user) => self::qualifies($step, $user, $station));
+                    if ($anyone === []) {
+                        $where = $station ? " at {$context['stations'][$station]}" : '';
+                        $warnings[] = "Nobody{$where} can receive \"{$label}\" right now.";
+                    }
+                }
+            }
+        }
+
+        return ['errors' => $errors, 'warnings' => $warnings];
+    }
+
     /** An open task whose due time has passed. Worked out when read: there is no background job. */
     public static function isOverdue(array $task, string $nowIso): bool
     {

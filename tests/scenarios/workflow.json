@@ -129,5 +129,67 @@
         { "name": "open, due later", "status": "open", "due_at": "2026-12-25T00:00:00.000Z", "now": "2026-12-23T00:00:00.000Z", "expected": false },
         { "name": "done tasks are never overdue", "status": "done", "due_at": "2026-12-20T00:00:00.000Z", "now": "2026-12-23T00:00:00.000Z", "expected": false },
         { "name": "no due date", "status": "open", "due_at": null, "now": "2026-12-23T00:00:00.000Z", "expected": false }
+    ],
+    "setup": [
+        {
+            "name": "A valid two-step setup passes with no warnings",
+            "required": [],
+            "steps": [
+                { "code": "verify", "label": "Verify", "receiver": { "type": "permission", "permission": "stock.verify" }, "station": true, "when": "always", "self": "skip", "due_days": 2, "outcomes": ["approve", "return", "reject"] },
+                { "code": "approve", "label": "Approve", "receiver": { "type": "permission", "permission": "stock.approve" }, "station": false, "when": "over_limit", "self": "owner", "due_days": 3, "outcomes": ["approve", "reject"] }
+            ],
+            "errors": [], "warnings": []
+        },
+        {
+            "name": "No steps at all",
+            "required": [], "steps": [],
+            "errors": [{ "step": null, "field": "steps", "message": "A workflow needs at least one step." }], "warnings": []
+        },
+        {
+            "name": "A step with a special form cannot be removed",
+            "required": ["inspect"],
+            "steps": [{ "code": "approve", "label": "Approve", "receiver": { "type": "permission", "permission": "asset.approve" }, "station": false, "when": "always", "self": "owner", "due_days": 2, "outcomes": ["approve"] }],
+            "errors": [{ "step": null, "field": "steps", "message": "The \"inspect\" step cannot be removed: its form records the details this process needs." }], "warnings": []
+        },
+        {
+            "name": "Bad fields on one step are each reported",
+            "required": [],
+            "steps": [{ "code": "check", "label": " ", "receiver": { "type": "permission", "permission": "nope" }, "station": false, "when": "sometimes", "self": "maybe", "due_days": 0, "outcomes": ["approve", "shrug"] }],
+            "errors": [
+                { "step": 0, "field": "label", "message": "Give the step a name (up to 40 characters)." },
+                { "step": 0, "field": "permission", "message": "Pick the permission that receives this step." },
+                { "step": 0, "field": "when", "message": "Pick when this step applies." },
+                { "step": 0, "field": "self", "message": "Pick what happens when the requester could act on it." },
+                { "step": 0, "field": "due_days", "message": "Due days must be a whole number from 1 to 30." },
+                { "step": 0, "field": "outcomes", "message": "Unknown outcome." }
+            ],
+            "warnings": []
+        },
+        {
+            "name": "Two steps with the same code",
+            "required": [],
+            "steps": [
+                { "code": "verify", "label": "Verify", "receiver": { "type": "permission", "permission": "stock.verify" }, "station": true, "when": "always", "self": "skip", "due_days": 2, "outcomes": ["approve"] },
+                { "code": "verify", "label": "Verify again", "receiver": { "type": "permission", "permission": "stock.verify" }, "station": true, "when": "always", "self": "skip", "due_days": 2, "outcomes": ["approve"] }
+            ],
+            "errors": [{ "step": 1, "field": "code", "message": "Two steps share the code \"verify\"." }], "warnings": []
+        },
+        {
+            "name": "Named person must be active and have a fallback",
+            "required": [], "inactive": ["inspector"],
+            "steps": [{ "code": "sign", "label": "Sign off", "receiver": { "type": "user", "user_id": 6, "fallback": "" }, "station": false, "when": "always", "self": "never", "due_days": 2, "outcomes": ["approve"] }],
+            "errors": [
+                { "step": 0, "field": "user_id", "message": "Pick an active person." },
+                { "step": 0, "field": "fallback", "message": "Pick a fallback permission for when this person is away." }
+            ],
+            "warnings": []
+        },
+        {
+            "name": "Warn when nobody at a station can receive a step",
+            "required": [], "inactive": ["kitchenManager", "owner"],
+            "steps": [{ "code": "verify", "label": "Verify", "receiver": { "type": "permission", "permission": "stock.verify" }, "station": true, "when": "always", "self": "skip", "due_days": 2, "outcomes": ["approve"] }],
+            "errors": [],
+            "warnings": ["Nobody at Kitchen can receive \"Verify\" right now.", "Nobody at Store can receive \"Verify\" right now."]
+        }
     ]
 }

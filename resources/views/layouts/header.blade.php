@@ -37,6 +37,7 @@
             <li><a href="{{ $alcea['links']['inventory'] }}?stock=low">Reorder list</a></li>
             <li><a href="{{ $alcea['links']['requests'] }}" class="{{ $page === 'requests' ? 'active' : '' }}" @if ($page === 'requests') aria-current="page" @endif>Requests<span class="nav-badge" data-badge="tasks" hidden></span></a></li>
             <li><a href="{{ $alcea['links']['assets'] }}" class="{{ $page === 'assets' ? 'active' : '' }}" @if ($page === 'assets') aria-current="page" @endif>Assets</a></li>
+            <li data-permission="workflow.manage" hidden><a href="{{ $alcea['links']['workflows'] }}" class="{{ $page === 'workflows' ? 'active' : '' }}" @if ($page === 'workflows') aria-current="page" @endif>Workflows</a></li>
             <li data-permission="roles.manage" hidden><a href="{{ $alcea['links']['access'] }}" class="{{ $page === 'access' ? 'active' : '' }}" @if ($page === 'access') aria-current="page" @endif>Team &amp; roles</a></li>
         </ul>
     </div>

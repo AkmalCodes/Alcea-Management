@@ -114,5 +114,63 @@
         return task.status === 'open' && Boolean(task.due_at) && new Date(task.due_at).getTime() < new Date(nowIso).getTime();
     }
 
-    return { hasPermission, isOwner, coversStation, receiverOf, qualifies, route, autoReason, nextPending, canAct, receivers, dueAt, isOverdue };
+    const WHEN = ['always', 'over_limit'];
+    const SELF = ['skip', 'owner', 'never', 'allow'];
+    const OUTCOMES = ['approve', 'return', 'reject'];
+
+    /**
+     * Checks a process's steps before they are saved in workflow setup.
+     * context: { required: [form step codes that must stay], permissions: [codes],
+     *            users: [{ id, permissions, station, active }], stations: { code: label } }
+     * errors block saving; warnings (nobody can receive a step right now) do not.
+     */
+    function validateSetup(steps, context) {
+        const errors = [];
+        const warnings = [];
+        const add = (step, field, message) => errors.push({ step, field, message });
+        if (!steps.length) add(null, 'steps', 'A workflow needs at least one step.');
+        (context.required || []).forEach((code) => {
+            if (!steps.some((step) => step.code === code)) {
+                add(null, 'steps', `The "${code}" step cannot be removed: its form records the details this process needs.`);
+            }
+        });
+
+        const seen = [];
+        steps.forEach((step, index) => {
+            const label = String(step.label || '').trim();
+            if (!label || label.length > 40) add(index, 'label', 'Give the step a name (up to 40 characters).');
+            if (seen.includes(step.code)) add(index, 'code', `Two steps share the code "${step.code}".`);
+            seen.push(step.code);
+
+            const receiver = step.receiver || {};
+            let receiverOk = true;
+            if (receiver.type === 'user') {
+                const person = context.users.find((user) => user.id === Number(receiver.user_id));
+                if (!person || person.active === false) { add(index, 'user_id', 'Pick an active person.'); receiverOk = false; }
+                if (!context.permissions.includes(receiver.fallback)) { add(index, 'fallback', 'Pick a fallback permission for when this person is away.'); receiverOk = false; }
+            } else if (!context.permissions.includes(receiver.permission)) {
+                add(index, 'permission', 'Pick the permission that receives this step.');
+                receiverOk = false;
+            }
+            if (!WHEN.includes(step.when)) add(index, 'when', 'Pick when this step applies.');
+            if (!SELF.includes(step.self)) add(index, 'self', 'Pick what happens when the requester could act on it.');
+            const due = Number(step.due_days);
+            if (!Number.isInteger(due) || due < 1 || due > 30) add(index, 'due_days', 'Due days must be a whole number from 1 to 30.');
+            if (!Array.isArray(step.outcomes) || step.outcomes.some((outcome) => !OUTCOMES.includes(outcome))) add(index, 'outcomes', 'Unknown outcome.');
+
+            // A named person always has a fallback, so only permission steps can end up with nobody.
+            if (receiverOk && receiver.type !== 'user') {
+                const active = context.users.filter((user) => user.active !== false);
+                const stations = step.station ? Object.keys(context.stations) : [null];
+                stations.forEach((station) => {
+                    if (!active.some((user) => qualifies(step, user, station))) {
+                        warnings.push(`Nobody${station ? ` at ${context.stations[station]}` : ''} can receive "${label}" right now.`);
+                    }
+                });
+            }
+        });
+        return { errors, warnings };
+    }
+
+    return { hasPermission, isOwner, coversStation, receiverOf, qualifies, route, autoReason, nextPending, canAct, receivers, dueAt, isOverdue, validateSetup };
 });

@@ -938,4 +938,10 @@
             return result;
         },
     });
+
+    // Shared with demo-admin.js (workflow setup, team tree, transaction log, role dashboards).
+    Alcea.demoWorkflow = {
+        core, normaliseStep, publishedVersion, processConfig, ruleUser, signedIn, approvalLimit, summary, canAct,
+        tasksOf, closeOpenTasks, userById, FORM_STEPS, DEFAULT_DUE_DAYS,
+    };
 })(window.Alcea);

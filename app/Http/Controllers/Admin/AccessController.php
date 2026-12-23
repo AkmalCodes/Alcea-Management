@@ -103,16 +103,6 @@ class AccessController extends Controller
         return response()->json(['message' => "{$user->name} is now {$newRole->role_name} ({$user->stationLabel()}).", ...$this->snapshot()]);
     }
 
-    public function updateSettings(Request $request): JsonResponse
-    {
-        $fields = $request->validate([
-            'approval_limit' => ['required', 'numeric', 'min:0', 'max:1000000'],
-        ]);
-        Setting::put(Setting::APPROVAL_LIMIT, round((float) $fields['approval_limit'], 2));
-
-        return response()->json(['message' => 'Approval limit saved.', ...$this->snapshot()]);
-    }
-
     // ------------------------------------------------------------------
 
     /** Same shape as LocalApi.accessData() in the demo. */

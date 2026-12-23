@@ -14,7 +14,7 @@ window.Alcea = window.Alcea || {};
 
     // v2: roles, team and settings were added; an old v1 copy is simply ignored.
     // v3: requests, assets and forecasts were added; an older copy is simply ignored.
-    const STORE_KEY = 'alcea-demo-v4';
+    const STORE_KEY = 'alcea-demo-v5';
     const SESSION_KEY = 'alcea-demo-session';
     const CATEGORIES = ['dry', 'frozen', 'wet'];
     const PER_PAGE = 10;
@@ -47,8 +47,8 @@ window.Alcea = window.Alcea || {};
         const now = Date.now();
         const state = {
             items: [], actions: [], roles: [], users: [], settings: { approval_limit: data.approval_limit ?? 100 },
-            requests: [], assets: [], counters: {}, tasks: [], workflowVersions: [],
-            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1, nextRequestId: 1, nextAssetId: 1, nextTaskId: 1, nextVersionId: 1,
+            requests: [], assets: [], counters: {}, tasks: [], workflowVersions: [], auditLogs: [],
+            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1, nextRequestId: 1, nextAssetId: 1, nextTaskId: 1, nextVersionId: 1, nextLogId: 1,
         };
 
         // Roles and the sample team come from config/workflows.json and database/seeders/data/team.php.
@@ -72,7 +72,12 @@ window.Alcea = window.Alcea || {};
                 role_id: state.roles.find((role) => role.slug === member.role)?.id ?? ROLE_IDS.employee,
                 station: member.station,
                 active: true,
+                reports_to: null,
             });
+        });
+        (data.team || []).forEach((member) => {
+            const user = state.users.find((candidate) => candidate.email === member.email);
+            user.reports_to = state.users.find((candidate) => candidate.email === member.reports_to)?.id ?? null;
         });
 
         // 18 months of monthly usage (for the forecast) + the last week of movements, as in InventoryTableSeeder.
@@ -146,6 +151,50 @@ window.Alcea = window.Alcea || {};
             created_at: when,
             updated_at: when,
         });
+    }
+
+    /**
+     * One transaction-log line, same fields as App\Support\Audit::record(). by = the user row
+     * (defaults to whoever is signed in).
+     */
+    function audit(state, event, summary, { subjectType = null, subjectId = null, before = null, after = null, reference = null, station = null, by = undefined } = {}) {
+        state.auditLogs = state.auditLogs || [];
+        state.nextLogId = state.nextLogId || 1;
+        let actor = by;
+        if (actor === undefined) {
+            const client = currentUser();
+            actor = client ? state.users.find((user) => user.id === client.id) : null;
+        }
+        state.auditLogs.push({
+            id: state.nextLogId++,
+            occurred_at: nowIso(),
+            user_id: actor?.id ?? null,
+            user_name: actor?.name ?? null,
+            role_name: actor ? (state.roles.find((role) => role.id === actor.role_id)?.name ?? null) : null,
+            event,
+            group: event.split('.')[0],
+            subject_type: subjectType,
+            subject_id: subjectId,
+            reference,
+            station,
+            summary: String(summary).slice(0, 255),
+            before,
+            after,
+            ip: null,
+        });
+    }
+
+    /** Only the keys that changed, as [before, after]. */
+    function diff(before, after) {
+        const changedBefore = {};
+        const changedAfter = {};
+        new Set([...Object.keys(before), ...Object.keys(after)]).forEach((key) => {
+            if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)) {
+                changedBefore[key] = before[key] ?? null;
+                changedAfter[key] = after[key] ?? null;
+            }
+        });
+        return [changedBefore, changedAfter];
     }
 
     function load() {
@@ -602,7 +651,7 @@ window.Alcea = window.Alcea || {};
     Alcea.LocalApi = LocalApi;
     // Shared with demo-workflow.js (requests, assets, forecast), which adds its methods to LocalApi.
     Alcea.demoInternals = {
-        load, save, wait, nowIso, round2, dateOnly, clone, day, validationError, ApiError,
+        load, save, wait, nowIso, round2, dateOnly, clone, day, validationError, ApiError, audit, diff, refuse, accessSnapshot,
         requireUser, requirePermission, currentUser, toClient, rules, rolePermissions, stationLabel,
         present, findItem, paginate, pushAction, readItemForm, shrinkImage, PER_PAGE,
     };

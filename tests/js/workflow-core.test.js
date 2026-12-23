@@ -62,3 +62,15 @@ for (const item of scenarios.overdue) {
         assert.equal(core.isOverdue({ status: item.status, due_at: item.due_at }, item.now), item.expected);
     });
 }
+
+for (const item of scenarios.setup) {
+    test(`setup: ${item.name}`, () => {
+        const inactive = item.inactive || [];
+        const users = Object.keys(scenarios.users).map((name) => ({ ...userFor(name), active: !inactive.includes(name) }));
+        const result = core.validateSetup(item.steps, {
+            required: item.required, permissions: Object.keys(config.permissions), users, stations: config.stations,
+        });
+        assert.deepEqual(result.errors, item.errors, 'errors');
+        assert.deepEqual(result.warnings, item.warnings, 'warnings');
+    });
+}

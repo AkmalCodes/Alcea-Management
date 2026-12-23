@@ -28,6 +28,13 @@ class DatabaseSeeder extends Seeder
             ])->save();
         }
 
+        // Second pass: everyone exists now, so "reports to" can point at them.
+        foreach (require __DIR__.'/data/team.php' as $member) {
+            User::where('email', $member['email'])->update([
+                'reports_to' => $member['reports_to'] ? User::where('email', $member['reports_to'])->value('id') : null,
+            ]);
+        }
+
         foreach (require __DIR__.'/data/assets.php' as $row) {
             $months = $row['bought_months_ago'];
             unset($row['bought_months_ago']);

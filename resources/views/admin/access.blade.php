@@ -29,23 +29,6 @@
                 <div class="soft-card-header"><h2 id="roles-title">Roles</h2></div>
                 <div class="soft-card-body pt-1" id="role-list"><div class="skeleton" style="height:180px"></div></div>
             </section>
-            <section class="soft-card mt-3" aria-labelledby="limit-title">
-                <div class="soft-card-header"><h2 id="limit-title">Approval limit</h2></div>
-                <form class="soft-card-body" id="limit-form" novalidate>
-                    <p class="small text-muted mb-2">Stock requests worth more than this need the Employer's approval.
-                        Smaller ones end at the station Manager. New items and deletions always need the Employer.</p>
-                    <div class="d-flex gap-2 align-items-start">
-                        <div class="field-group flex-grow-1 mb-0">
-                            <label class="visually-hidden" for="approval-limit">Approval limit (RM)</label>
-                            <div class="input-group">
-                                <span class="input-group-text">RM</span>
-                                <input class="form-control" id="approval-limit" name="approval_limit" type="number" min="0" step="0.01" inputmode="decimal">
-                            </div>
-                        </div>
-                        <button type="submit" class="btn-alcea">Save</button>
-                    </div>
-                </form>
-            </section>
         </div>
     </div>
 </div>

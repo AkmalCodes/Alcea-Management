@@ -70,7 +70,9 @@ window.Alcea = window.Alcea || {};
         }
 
         if (!response.ok) {
-            throw new ApiError(data.message || firstError(data.errors) || 'Something went wrong.', response.status, data.errors || {});
+            const failure = new ApiError(data.message || firstError(data.errors) || 'Something went wrong.', response.status, data.errors || {});
+            failure.warnings = data.warnings; // workflow setup: "nobody can receive this step" notes
+            throw failure;
         }
 
         return data;
@@ -102,7 +104,15 @@ window.Alcea = window.Alcea || {};
         updateRole: (id, fields) => request('PATCH', `/admin/roles/${encodeURIComponent(id)}`, fields),
         deleteRole: (id) => request('DELETE', `/admin/roles/${encodeURIComponent(id)}`),
         updateMember: (id, fields) => request('PATCH', `/admin/users/${encodeURIComponent(id)}`, fields),
-        saveSettings: (fields) => request('PATCH', '/admin/settings', fields),
+
+        // Workflow setup (workflow.manage)
+        workflowsData: () => request('GET', '/admin/workflows/data'),
+        workflowDetail: (process) => request('GET', `/admin/workflows/${encodeURIComponent(process)}/data`),
+        saveWorkflowDraft: (process, fields) => request('PUT', `/admin/workflows/${encodeURIComponent(process)}/draft`, fields),
+        discardWorkflowDraft: (process) => request('DELETE', `/admin/workflows/${encodeURIComponent(process)}/draft`),
+        publishWorkflow: (process, fields) => request('POST', `/admin/workflows/${encodeURIComponent(process)}/publish`, fields),
+        copyWorkflowVersion: (process, versionId) => request('POST', `/admin/workflows/${encodeURIComponent(process)}/versions/${encodeURIComponent(versionId)}/copy`),
+        saveSettings: (fields) => request('PATCH', '/admin/workflows/limit', fields),
 
         // Requests (approvals). act() takes FormData when a photo is attached (disposal proof).
         listRequests: (filters = {}) => request('GET', `/requests/list${toQuery(filters)}`),

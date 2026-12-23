@@ -158,9 +158,9 @@ class RolesTest extends TestCase
         $this->actingAs($this->owner)->patchJson("/admin/users/{$barista->id}", ['role_id' => $barista->role_id, 'station' => 'garden'])
             ->assertUnprocessable()->assertJsonValidationErrors('station');
 
-        $this->actingAs($this->owner)->patchJson('/admin/settings', ['approval_limit' => -5])
+        $this->actingAs($this->owner)->patchJson('/admin/workflows/limit', ['approval_limit' => -5])
             ->assertUnprocessable()->assertJsonValidationErrors('approval_limit');
-        $this->actingAs($this->owner)->patchJson('/admin/settings', ['approval_limit' => 250.555])
+        $this->actingAs($this->owner)->patchJson('/admin/workflows/limit', ['approval_limit' => 250.555])
             ->assertOk()->assertJsonPath('approval_limit', 250.56);
         $this->assertSame(250.56, Setting::approvalLimit());
     }
