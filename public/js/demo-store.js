@@ -34,7 +34,8 @@ window.Alcea = window.Alcea || {};
         const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
         return local.toISOString().slice(0, 10);
     };
-    const wait = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
+    // A short pause so the demo behaves like a network call (loading states show) without feeling slow.
+    const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
     const clone = (value) => JSON.parse(JSON.stringify(value));
 
     function validationError(errors) {

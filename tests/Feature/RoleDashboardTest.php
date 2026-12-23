@@ -78,6 +78,21 @@ class RoleDashboardTest extends TestCase
         $this->assertSame($asset->id, $assets['waiting'][0]['id']);
     }
 
+    public function test_menu_badge_counts_open_tasks_and_the_menu_groups_manage_pages(): void
+    {
+        $milk = Inventory::where('name', 'Fresh Milk')->firstOrFail();
+        $this->actingAs($this->member('barista@alcea.test'))->postJson("/inventory/{$milk->id}/adjust", ['change' => 2]);
+        $this->actingAs($this->member('manager@alcea.test'))->getJson('/requests/counts')->assertJsonPath('open_tasks', 1);
+        $this->actingAs($this->member('barista@alcea.test'))->getJson('/requests/counts')->assertJsonPath('open_tasks', 0);
+
+        $page = $this->actingAs($this->member('owner@alcea.test'))->get('/dashboard')->assertOk();
+        $page->assertSee('Alcea <span class="brand-sub">Management</span>', false)
+            ->assertSee('data-permission-any="logs.view workflow.manage roles.manage"', false)
+            ->assertSee('data-theme-toggle', false)
+            ->assertSee('id="page-scripts"', false)
+            ->assertDontSee('>Reorder list</a>', false);
+    }
+
     public function test_tasks_inbox_tabs(): void
     {
         $milk = Inventory::where('name', 'Fresh Milk')->firstOrFail();

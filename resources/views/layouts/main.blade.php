@@ -9,13 +9,25 @@
     ];
 @endphp
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Alcea') · Alcea Management</title>
     <meta name="description" content="Alcea Management: approval workflows with tasks and due dates, a transaction log, role dashboards, stock, assets and ARIMA demand forecasts for a café.">
     <meta name="theme-color" content="#075c3e">
+    {{-- Marks pages that app.js may swap in place (only <main>, page pop-ups and page scripts change). --}}
+    <meta name="alcea-layout" content="main">
+    {{-- Theme before the first paint, so a dark-mode user never sees a white flash. Saved choice first, then the device setting. --}}
+    <script>
+        (function () {
+            try {
+                var theme = localStorage.getItem('alcea-theme');
+                if (theme !== 'dark' && theme !== 'light') theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-bs-theme', theme);
+            } catch (error) { /* storage blocked: stay light */ }
+        })();
+    </script>
     @unless ($alcea['demo'])
         <meta name="csrf-token" content="{{ csrf_token() }}">
     @endunless
@@ -50,8 +62,10 @@
     </div>
 
     @include('partials.sheets')
-    {{-- Page pop-ups live outside .blur-target, or they would be blurred with the page behind them. --}}
-    @yield('sheets')
+    {{-- Page pop-ups live outside .blur-target, or they would be blurred with the page behind them. Swapped with the page. --}}
+    <div id="page-sheets">
+        @yield('sheets')
+    </div>
 
     <div id="alcea-toast" class="alcea-toast" role="status" aria-live="polite">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="color:var(--alcea-green)"><path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0m-3.97-3.03a.75.75 0 0 0-1.08.02L7.48 9.42 5.38 7.3a.75.75 0 0 0-1.06 1.06L6.97 11a.75.75 0 0 0 1.08-.02l3.99-4.99a.75.75 0 0 0-.01-1.05z"/></svg>
@@ -70,6 +84,9 @@
         <script src="/js/demo-admin.js"></script>
     @endif
     <script src="/js/app.js"></script>
-    @yield('scripts')
+    {{-- Page scripts: on an in-place page change app.js loads any it has not loaded yet. --}}
+    <div id="page-scripts" hidden>
+        @yield('scripts')
+    </div>
 </body>
 </html>

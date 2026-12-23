@@ -17,8 +17,11 @@ Alcea is a management app for a small café: every change goes through an approv
 - **Request numbers and history**: each request gets a number like `SIN/0001/26` (one counter per type and year), a route showing each step, and a history of who approved, returned or rejected it and why. Returned requests can be fixed and resubmitted; open ones can be cancelled. Every request prints as a signed form.
 - **Assets and disposal**: equipment with a tag, cost and station. Damage is reported by anyone and assessed by the station manager (repair or write off). Disposal is inspected by an inspector (never the requester), approved by the Employer, then recorded by the station with the method (sold, donated, scrapped, traded in), the details (sale price and receipt, recipient) and a proof photo.
 - **Demand forecast with ARIMA models**: monthly usage per item is forecast three months ahead with ARIMA(1,1,1), the model from my final-year project. The item page charts 12 months of usage next to the forecast; the dashboard lists items whose stock lasts less than a week at the forecast rate.
-- **Inventory list and item pages**: search, filters by category, low stock and expiry, paging, photos, and a stock history with the request number of every change.
-- **Works on phones**: the table turns into cards on small screens.
+- **Inventory list and item pages**: search, filters by category, reorder list and expiry, paging, photos, and a stock history with the request number of every change.
+- **Fast page changes**: links swap only the page body; the header and menu stay, the next page is fetched when the pointer rests on its link, and Back / Forward work as usual. Anything unusual falls back to a normal page load.
+- **Menu**: Dashboard, Tasks (red badge with your open tasks), Inventory (its Reorder list filter replaces a separate page), Requests (badge for requests returned to you), Assets, and a Manage drop-down with the transaction log, workflow setup and team.
+- **Light and dark mode**: a sun / moon switch in the header, remembered per browser; the first visit follows the device setting.
+- **Works on phones**: the menu slides open from an animated button, and tables turn into cards on small screens.
 
 | Account | Role | Station | Can |
 |---|---|---|---|

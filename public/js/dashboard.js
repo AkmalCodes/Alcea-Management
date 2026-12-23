@@ -118,7 +118,7 @@ document.addEventListener('alcea:ready', () => {
     function renderTasks(tasks, mine) {
         byId('tasks-count').textContent = tasks.overdue ? `${tasks.total} · ${tasks.overdue} overdue` : tasks.total;
         const parts = [];
-        parts.push(tasks.items.length ? `<ul class="plain-list">${tasks.items.map(requestItem).join('')}</ul>` : ui.emptyState('Nothing is waiting for you.'));
+        parts.push(tasks.items.length ? `<ul class="plain-list">${tasks.items.map(requestItem).join('')}</ul>` : quiet('Nothing is waiting for you.'));
         if (mine.length) parts.push(`<div class="item-sub small mt-3 mb-1">Your latest requests</div><ul class="plain-list">${mine.map(requestItem).join('')}</ul>`);
         byId('tasks-list').innerHTML = parts.join('');
     }
@@ -138,9 +138,12 @@ document.addEventListener('alcea:ready', () => {
         { permission: 'roles.manage', label: 'Team & roles', hint: 'Roles, reports to, deactivate', href: () => ui.link('access') },
     ];
 
+    /** One quiet line for an empty dashboard card (the big empty picture is kept for full pages). */
+    const quiet = (text) => `<p class="dash-empty">${ui.esc(text)}</p>`;
+
     function renderQuickLinks() {
         byId('quick-links').innerHTML = QUICK_LINKS.filter((entry) => !entry.permission || ui.can(entry.permission)).map((entry) => {
-            const body = `<strong>${ui.esc(entry.label)}</strong><span class="item-sub">${ui.esc(entry.hint)}</span>`;
+            const body = `<strong>${ui.esc(entry.label)}</strong><span class="item-sub" title="${ui.esc(entry.hint)}">${ui.esc(entry.hint)}</span>`;
             return entry.action
                 ? `<button type="button" class="quick-link" data-quick="${entry.action}">${body}</button>`
                 : `<a class="quick-link" href="${ui.esc(entry.href())}">${body}</a>`;
@@ -175,7 +178,7 @@ document.addEventListener('alcea:ready', () => {
             <li><a class="request-row grow" href="${ui.esc(ui.link('asset', asset.id))}">
                 <div><span class="ref-no">${ui.esc(asset.tag)}</span> ${ui.esc(asset.name)}</div>
                 <span class="item-sub">${ui.esc(ui.stationLabel(asset.station))} · disposal raised, waiting for inspection</span>
-            </a></li>`).join('')}</ul>` : ui.emptyState('No asset is waiting for an inspection.');
+            </a></li>`).join('')}</ul>` : quiet('No asset is waiting for an inspection.');
         const recent = assets.recent.length ? `<div class="item-sub small mt-3 mb-1">Latest inspections</div><ul class="plain-list">${assets.recent.map((row) => `
             <li><a class="request-row grow" href="${ui.esc(ui.link('request', row.request_id))}">
                 <div><span class="ref-no">${ui.esc(row.ref_no || '')}</span> <span class="truncate">${ui.esc(row.summary || '')}</span></div>
@@ -189,7 +192,7 @@ document.addEventListener('alcea:ready', () => {
             <li><span class="tag">${ui.esc(log.group_label)}</span>
                 <div class="grow"><div class="truncate">${ui.esc(log.summary)}</div>
                 <span class="item-sub">${ui.esc(log.user_name || 'System')} · ${ui.esc(ui.timeAgo(log.occurred_at))}</span></div></li>`).join('')}</ul>`
-            : ui.emptyState('Nothing in the log yet.');
+            : quiet('Nothing in the log yet.');
     }
 
     /** Requests per process this month as labelled bars (one measure, numbers written out). */
@@ -202,13 +205,13 @@ document.addEventListener('alcea:ready', () => {
         byId('no-receiver-count').textContent = owner.no_receiver.length;
         byId('no-receiver').innerHTML = owner.no_receiver.length
             ? `<p class="item-sub small mb-1">Nobody can act on these steps. Check the workflow or turn someone back on.</p><ul class="plain-list">${owner.no_receiver.map(requestItem).join('')}</ul>`
-            : ui.emptyState('Every waiting step has someone to act on it.');
+            : quiet('Every waiting step has someone to act on it.');
         byId('slowest').innerHTML = owner.slowest.length ? `<ul class="plain-list">${owner.slowest.map((row) => `
             <li><span class="avatar">${ui.esc(ui.initials(row.user_name))}</span>
                 <div class="grow"><strong>${ui.esc(row.user_name)}</strong>
                 <span class="item-sub d-block">${row.open} open · oldest ${row.oldest_days} day${row.oldest_days === 1 ? '' : 's'}</span></div>
                 ${row.overdue ? `<span class="tag danger">${row.overdue} overdue</span>` : ''}</li>`).join('')}</ul>`
-            : ui.emptyState('No open tasks right now.');
+            : quiet('No open tasks right now.');
     }
 
     function renderForecast(rows) {
@@ -220,32 +223,49 @@ document.addEventListener('alcea:ready', () => {
                     <span class="item-sub">About ${ui.esc(ui.qty(row.forecast))} ${ui.esc(row.unit)} this month · ${ui.esc(ui.qty(row.quantity))} in stock</span>
                 </div>
                 ${row.days_left === null ? '' : `<span class="tag ${row.reorder ? 'danger' : ''}">${row.reorder ? 'Reorder: ' : ''}${row.days_left} day${row.days_left === 1 ? '' : 's'} left</span>`}
-            </li>`).join('')}</ul>` : ui.emptyState('No forecast yet. It is made from at least 6 months of usage.');
+            </li>`).join('')}</ul>` : quiet('No forecast yet. It is made from at least 6 months of usage.');
     }
 
+    // The last dashboard is kept for this browser tab, so coming back shows it at once while fresh data loads.
+    const cacheKey = () => `alcea-dashboard:${api.currentUser()?.id || 'guest'}`;
+
     async function load() {
+        if (!lastData && activityPage === 1) {
+            try {
+                const cached = JSON.parse(sessionStorage.getItem(cacheKey()) || 'null');
+                if (cached) render(cached);
+            } catch (error) { /* no copy: wait for the server */ }
+        }
         try {
             const data = await api.dashboard(activityPage);
-            lastData = data;
-            const cards = data.cards || [];
-            showCards(cards);
-            renderQuickLinks();
-            renderTasks(data.tasks, data.my_requests || []);
-            if (data.totals) {
-                renderTotals(data.totals);
-                renderCategories(data.categories);
-                renderLowStock(data.low_stock);
-                renderExpiring(data.expiring);
-                renderActivity(data.activity);
-                renderForecast(data.forecast);
+            render(data);
+            if (activityPage === 1) {
+                try { sessionStorage.setItem(cacheKey(), JSON.stringify(data)); } catch (error) { /* storage full: fine */ }
             }
-            if (data.team) renderTeam(data.team);
-            if (data.assets) renderAssets(data.assets);
-            if (data.logs) renderLogs(data.logs);
-            if (data.owner) renderOwner(data.owner);
         } catch (error) {
             ui.toast(error.message, 'error');
         }
+    }
+
+    /** Shows the cards this user gets and fills each one. */
+    function render(data) {
+        lastData = data;
+        const cards = data.cards || [];
+        showCards(cards);
+        renderQuickLinks();
+        renderTasks(data.tasks, data.my_requests || []);
+        if (data.totals) {
+            renderTotals(data.totals);
+            renderCategories(data.categories);
+            renderLowStock(data.low_stock);
+            renderExpiring(data.expiring);
+            renderActivity(data.activity);
+            renderForecast(data.forecast);
+        }
+        if (data.team) renderTeam(data.team);
+        if (data.assets) renderAssets(data.assets);
+        if (data.logs) renderLogs(data.logs);
+        if (data.owner) renderOwner(data.owner);
     }
 
     root.addEventListener('click', (event) => {

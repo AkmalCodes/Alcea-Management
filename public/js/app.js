@@ -403,6 +403,10 @@ window.Alcea = window.Alcea || {};
         document.querySelectorAll('[data-permission]').forEach((element) => {
             element.hidden = !can(element.dataset.permission);
         });
+        // A group (the Manage drop-down) shows when at least one of its permissions is held.
+        document.querySelectorAll('[data-permission-any]').forEach((element) => {
+            element.hidden = !element.dataset.permissionAny.split(' ').some(can);
+        });
 
         // Demo pages are static files, so the guards run here instead of in Laravel.
         if (!user && document.body.hasAttribute('data-requires-auth')) {
@@ -487,25 +491,39 @@ window.Alcea = window.Alcea || {};
         }
     }
 
-    /** Number of requests waiting for the signed-in user, on the Requests menu entry. */
+    /** Menu badges: open tasks on Tasks (and on the phone menu button), returned requests on Requests. */
     async function refreshBadges() {
         if (!api.currentUser()) return;
+        const show = (name, count, title) => document.querySelectorAll(`[data-badge="${name}"]`).forEach((badge) => {
+            const text = count > 99 ? '99+' : String(count);
+            if (badge.textContent !== text) badge.textContent = text;
+            badge.hidden = count === 0;
+            badge.title = title;
+            badge.setAttribute('aria-label', title);
+        });
         try {
             const counts = await api.requestCounts();
-            document.querySelectorAll('[data-badge="tasks"]').forEach((badge) => {
-                const total = counts.tasks + counts.returned;
-                badge.textContent = String(total);
-                badge.hidden = total === 0;
-                badge.title = `${counts.tasks} waiting for you${counts.returned ? `, ${counts.returned} returned to you` : ''}`;
-            });
-            document.querySelectorAll('[data-badge="returned"]').forEach((badge) => {
-                badge.textContent = String(counts.returned);
-                badge.hidden = counts.returned === 0;
-                badge.title = `${counts.returned} of your requests returned for changes`;
-            });
+            const open = counts.open_tasks ?? counts.tasks;
+            show('tasks', open, `${open} task${open === 1 ? '' : 's'} waiting for you`);
+            show('returned', counts.returned, `${counts.returned} of your requests returned for changes`);
         } catch (error) {
             // The badge is a hint only; the page works without it.
         }
+    }
+
+    // ---------- menu: phone toggle and the Manage drop-down ----------
+    function closeMenus(except = null) {
+        document.querySelectorAll('.nav-dropdown.open').forEach((dropdown) => {
+            if (dropdown === except) return;
+            dropdown.classList.remove('open');
+            dropdown.querySelector('.nav-drop-toggle')?.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function closePhoneMenu() {
+        const nav = document.getElementById('site-nav');
+        nav?.classList.remove('open');
+        document.querySelector('.nav-toggle')?.setAttribute('aria-expanded', 'false');
     }
 
     function initNav() {
@@ -515,7 +533,192 @@ window.Alcea = window.Alcea || {};
             const open = nav.classList.toggle('open');
             toggle.setAttribute('aria-expanded', String(open));
         });
+        document.querySelectorAll('.nav-drop-toggle').forEach((button) => {
+            button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const dropdown = button.closest('.nav-dropdown');
+                closeMenus(dropdown);
+                const open = dropdown.classList.toggle('open');
+                button.setAttribute('aria-expanded', String(open));
+            });
+        });
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.nav-drop-panel')) closeMenus();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            const open = document.querySelector('.nav-dropdown.open');
+            if (open) {
+                closeMenus();
+                open.querySelector('.nav-drop-toggle')?.focus();
+            }
+        });
     }
+
+    /** Marks the menu entry of the current page (data-nav lists the page names an entry stands for). */
+    function syncNav() {
+        const page = document.body.dataset.page;
+        document.querySelectorAll('#site-nav [data-nav]').forEach((element) => {
+            const active = element.dataset.nav.split(' ').includes(page);
+            element.classList.toggle('active', active);
+            if (element.tagName === 'A') {
+                if (active) element.setAttribute('aria-current', 'page');
+                else element.removeAttribute('aria-current');
+            }
+        });
+    }
+
+    // ---------- light / dark ----------
+    function initTheme() {
+        const root = document.documentElement;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        const apply = (theme) => {
+            root.setAttribute('data-bs-theme', theme);
+            document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+                button.setAttribute('aria-checked', String(theme === 'dark'));
+                button.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+            });
+            if (meta) meta.content = theme === 'dark' ? '#121a17' : '#075c3e';
+        };
+        apply(root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light');
+        document.querySelectorAll('[data-theme-toggle]').forEach((button) => button.addEventListener('click', () => {
+            const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+            // Colours fade only while switching, never on page load.
+            root.classList.add('theme-animating');
+            apply(next);
+            try { localStorage.setItem('alcea-theme', next); } catch (error) { /* not saved: still switched */ }
+            setTimeout(() => root.classList.remove('theme-animating'), 350);
+        }));
+    }
+
+    // ---------- in-place page changes ----------
+    /*
+     * Clicking a menu or page link fetches the next page and swaps only <main>, the page's pop-ups and its scripts;
+     * header, menu, fonts and styles stay. Page scripts listen for 'alcea:ready' and start only when their own root
+     * element is on the page, so firing it again after a swap starts the new page. Anything unusual (another layout,
+     * a download, an error) falls back to a normal page load.
+     */
+    const router = {
+        loadedScripts: new Set(),
+        cache: new Map(),
+        controller: null,
+        current: location.pathname + location.search,
+
+        init() {
+            if (!window.fetch || !window.history.pushState || !window.DOMParser) return;
+            document.querySelectorAll('#page-scripts script[src]').forEach((script) => this.loadedScripts.add(new URL(script.src, location.href).pathname));
+            history.replaceState({ alcea: true }, '', location.href);
+            document.addEventListener('click', (event) => {
+                const url = this.target(event);
+                if (!url) return;
+                event.preventDefault();
+                this.go(url.href, true);
+            });
+            // Fetch a page shell as soon as the pointer rests on its link, so the click feels instant.
+            const warm = (event) => {
+                const link = event.target.closest?.('a[href]');
+                const url = link && this.target({ target: link, button: 0 });
+                if (url) this.fetchPage(url.href).catch(() => {});
+            };
+            document.addEventListener('mouseover', warm, { passive: true });
+            document.addEventListener('touchstart', warm, { passive: true });
+            window.addEventListener('popstate', () => {
+                if (location.pathname + location.search === this.current) return; // only the #hash changed
+                this.go(location.href, false);
+            });
+        },
+
+        /** The URL to load in place, or null when the browser should handle the click itself. */
+        target(event) {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+            const link = event.target.closest?.('a[href]');
+            if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self') || link.dataset.reload !== undefined) return null;
+            const url = new URL(link.href, location.href);
+            if (url.origin !== location.origin) return null;
+            if (/\/(export|logout)\b/.test(url.pathname)) return null;
+            const extension = url.pathname.match(/\.([a-z0-9]+)$/i);
+            if (extension && extension[1].toLowerCase() !== 'html') return null;
+            if (url.pathname + url.search === location.pathname + location.search) return url.hash ? null : url; // same page: reload in place
+            return url;
+        },
+
+        fetchPage(href) {
+            const key = href.split('#')[0];
+            const hit = this.cache.get(key);
+            if (hit && Date.now() - hit.at < 60000) return hit.promise;
+            const promise = fetch(key, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Alcea-Nav': '1' } })
+                .then(async (response) => ({ ok: response.ok, url: response.url || key, html: await response.text(), type: response.headers.get('content-type') || '' }));
+            this.cache.set(key, { at: Date.now(), promise });
+            promise.catch(() => this.cache.delete(key));
+            return promise;
+        },
+
+        async go(href, push) {
+            const ticket = (this.ticket = (this.ticket || 0) + 1);
+            closeMenus();
+            closePhoneMenu();
+            const slow = setTimeout(() => document.body.classList.add('is-loading'), 120);
+            let page;
+            try {
+                page = await this.fetchPage(href);
+            } catch (error) {
+                window.location.href = href;
+                return;
+            } finally {
+                clearTimeout(slow);
+            }
+            if (ticket !== this.ticket) return; // a newer click won
+            const doc = page.ok && page.type.includes('html') ? new DOMParser().parseFromString(page.html, 'text/html') : null;
+            const main = doc?.getElementById('main');
+            if (!doc || !main || !doc.querySelector('meta[name="alcea-layout"]') || !doc.getElementById('page-scripts')) {
+                this.cache.delete(href.split('#')[0]);
+                window.location.href = href;
+                return;
+            }
+            const finalUrl = new URL(page.url, location.href);
+            finalUrl.hash = new URL(href, location.href).hash;
+            if (push) history.pushState({ alcea: true }, '', finalUrl.href);
+            this.current = location.pathname + location.search;
+            await this.swap(doc);
+            if (ticket !== this.ticket) return;
+            document.body.classList.remove('is-loading');
+        },
+
+        async swap(doc) {
+            document.querySelectorAll('.sheet-backdrop.open').forEach((sheet) => closeSheet(sheet.id));
+            document.title = doc.title;
+            document.body.dataset.page = doc.body.dataset.page || '';
+            document.body.toggleAttribute('data-requires-auth', doc.body.hasAttribute('data-requires-auth'));
+            const main = document.importNode(doc.getElementById('main'), true);
+            document.getElementById('main').replaceWith(main);
+            document.getElementById('page-sheets').replaceWith(document.importNode(doc.getElementById('page-sheets'), true));
+            syncNav();
+            if (!applyAuthState()) return;
+            await this.loadScripts(doc);
+            const anchor = location.hash && document.getElementById(location.hash.slice(1));
+            if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
+            main.classList.add('page-enter');
+            main.setAttribute('tabindex', '-1');
+            main.focus({ preventScroll: true });
+            document.dispatchEvent(new CustomEvent('alcea:ready'));
+            refreshBadges();
+        },
+
+        /** Page scripts load once; the ones already loaded start again from the 'alcea:ready' event. */
+        loadScripts(doc) {
+            const wanted = [...doc.querySelectorAll('#page-scripts script[src]')]
+                .map((script) => new URL(script.getAttribute('src'), location.href).pathname)
+                .filter((path) => !this.loadedScripts.has(path));
+            return wanted.reduce((chain, path) => chain.then(() => new Promise((resolve) => {
+                const script = document.createElement('script');
+                script.src = path;
+                script.onload = script.onerror = resolve;
+                document.getElementById('page-scripts').appendChild(script);
+                this.loadedScripts.add(path);
+            })), Promise.resolve());
+        },
+    };
+    Alcea.router = router;
 
     function initDemoBanner() {
         document.querySelector('[data-demo-reset]')?.addEventListener('click', async () => {
@@ -756,9 +959,12 @@ window.Alcea = window.Alcea || {};
     };
 
     document.addEventListener('DOMContentLoaded', () => {
+        initTheme();
         if (!applyAuthState()) return;
         initSheets();
         initNav();
+        syncNav();
+        router.init();
         initAuthForms();
         initDemoBanner();
         itemForm.init();

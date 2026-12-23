@@ -73,6 +73,8 @@ class RequestController extends Controller
         return [
             'tasks' => self::waitingFor(WorkflowRequest::query(), $user)->count(),
             'returned' => WorkflowRequest::where('requested_by', $user->id)->where('status', WorkflowRequest::RETURNED)->count(),
+            // Same number as the Open tab of the Tasks page (red badge on the Tasks menu entry).
+            'open_tasks' => \App\Models\WorkflowTask::where('user_id', $user->id)->open()->count(),
         ];
     }
 

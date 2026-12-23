@@ -33,7 +33,7 @@
         </div>
 
         <div class="pill-tabs" role="group" aria-label="Stock status">
-            <button type="button" data-stock="low">Low stock</button>
+            <button type="button" data-stock="low" title="Items at or below their reorder level">Reorder list</button>
             <button type="button" data-stock="expiring">Expiring</button>
         </div>
     </div>

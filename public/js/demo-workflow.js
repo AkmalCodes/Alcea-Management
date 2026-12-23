@@ -536,6 +536,8 @@
         return {
             tasks: state.requests.filter((request) => canAct(state, request, user)).length,
             returned: state.requests.filter((request) => request.requested_by === user.id && request.status === 'returned').length,
+            // Same number as the Open tab of the Tasks page.
+            open_tasks: (state.tasks || []).filter((task) => task.user_id === user.id && task.status === 'open').length,
         };
     }
 
