@@ -26,10 +26,38 @@ class Rules
         return empty($user['station']) || $user['station'] === $station;
     }
 
+    /**
+     * Who a step is for. Seed steps only say `permission`; steps edited in workflow setup say
+     * receiver: {type: permission, permission} or {type: user, user_id, fallback}.
+     *
+     * @return array{type: string, permission?: ?string, user_id?: int, fallback?: ?string}
+     */
+    public static function receiverOf(array $step): array
+    {
+        $receiver = $step['receiver'] ?? null;
+        if (($receiver['type'] ?? null) === 'user') {
+            return ['type' => 'user', 'user_id' => (int) $receiver['user_id'], 'fallback' => $receiver['fallback'] ?? null];
+        }
+
+        return ['type' => 'permission', 'permission' => $receiver['permission'] ?? $step['permission'] ?? null];
+    }
+
+    private static function holdsAtStation(array $step, array $user, ?string $permission, ?string $station): bool
+    {
+        return $permission !== null
+            && self::hasPermission($user, $permission)
+            && (empty($step['station']) || self::coversStation($user, $station));
+    }
+
+    /** May hold this step: the permission (at the station for station steps), or the named user / fallback holders. */
     public static function qualifies(array $step, array $user, ?string $station): bool
     {
-        return self::hasPermission($user, $step['permission'])
-            && (empty($step['station']) || self::coversStation($user, $station));
+        $receiver = self::receiverOf($step);
+        if ($receiver['type'] === 'user') {
+            return $user['id'] === $receiver['user_id'] || self::holdsAtStation($step, $user, $receiver['fallback'], $station);
+        }
+
+        return self::holdsAtStation($step, $user, $receiver['permission'], $station);
     }
 
     /** @return array<int, array> the steps this request goes through */
@@ -78,5 +106,52 @@ class Rules
         }
 
         return true;
+    }
+
+    /**
+     * The users who get a task for the step, from the active users only (same as workflow-core.js).
+     * Named user: just them when they may act, otherwise the fallback permission's holders. Sorted by id.
+     *
+     * @param  array<int, array>  $activeUsers
+     * @return array<int, array>
+     */
+    public static function receivers(?array $step, array $activeUsers, ?array $requester, ?string $station): array
+    {
+        if ($step === null) {
+            return [];
+        }
+        $receiver = self::receiverOf($step);
+        if ($receiver['type'] === 'user') {
+            foreach ($activeUsers as $user) {
+                if ($user['id'] === $receiver['user_id'] && self::canAct($step, $user, $requester, $station)) {
+                    return [$user];
+                }
+            }
+            if (empty($receiver['fallback'])) {
+                return [];
+            }
+
+            return self::receivers([...$step, 'receiver' => ['type' => 'permission', 'permission' => $receiver['fallback']]], $activeUsers, $requester, $station);
+        }
+
+        $list = array_values(array_filter($activeUsers, fn (array $user) => self::canAct($step, $user, $requester, $station)));
+        usort($list, fn (array $a, array $b) => $a['id'] <=> $b['id']);
+
+        return $list;
+    }
+
+    /** ISO time `days` whole days later, in the same format as the JS copy (2026-12-25T08:00:00.000Z). */
+    public static function dueAt(string $fromIso, int $days): string
+    {
+        return (new \DateTimeImmutable($fromIso))->setTimezone(new \DateTimeZone('UTC'))
+            ->modify("+{$days} days")->format('Y-m-d\TH:i:s.v\Z');
+    }
+
+    /** An open task whose due time has passed. Worked out when read: there is no background job. */
+    public static function isOverdue(array $task, string $nowIso): bool
+    {
+        return ($task['status'] ?? null) === 'open'
+            && ! empty($task['due_at'])
+            && (new \DateTimeImmutable($task['due_at'])) < (new \DateTimeImmutable($nowIso));
     }
 }

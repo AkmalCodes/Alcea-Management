@@ -44,10 +44,16 @@ class WorkflowScenariosTest extends TestCase
     public function test_scenario(array $case): void
     {
         $config = self::load('config/workflows.json');
-        $limit = self::load('tests/scenarios/workflow.json')['limit'];
+        $scenarios = self::load('tests/scenarios/workflow.json');
+        $limit = $scenarios['limit'];
         $requester = $this->user($case['requester']);
 
-        $steps = Rules::route($config['processes'][$case['process']], $case['value'], $limit);
+        // A case may bring its own steps (e.g. a named-user receiver) instead of the process's seed steps.
+        $process = $config['processes'][$case['process']];
+        if (isset($case['steps'])) {
+            $process['steps'] = $case['steps'];
+        }
+        $steps = Rules::route($process, $case['value'], $limit);
         $this->assertSame($case['route'], array_column($steps, 'code'), 'route');
 
         $first = Rules::nextPending($steps, 0, $requester, $case['station']);
@@ -68,5 +74,51 @@ class WorkflowScenariosTest extends TestCase
         foreach ($case['canAct'] ?? [] as $name => $expected) {
             $this->assertSame($expected, Rules::canAct($pendingStep, $this->user($name), $requester, $case['station']), "canAct $name");
         }
+
+        if (isset($case['receivers'])) {
+            $inactive = $case['inactive'] ?? [];
+            $active = [];
+            foreach (array_keys($scenarios['users']) as $name) {
+                if (! in_array($name, $inactive, true)) {
+                    $active[] = $this->user($name);
+                }
+            }
+            $ids = array_column(Rules::receivers($pendingStep, $active, $requester, $case['station']), 'id');
+            $nameById = array_flip(array_map(fn (array $user) => $user['id'], $scenarios['users']));
+            $names = array_map(fn (int $id) => $nameById[$id], $ids);
+            $this->assertSame($case['receivers'], $names, 'receivers');
+        }
+    }
+
+    public static function dueCases(): array
+    {
+        $cases = [];
+        foreach (self::load('tests/scenarios/workflow.json')['due'] as $case) {
+            $cases["{$case['from']} + {$case['days']}"] = [$case];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('dueCases')]
+    public function test_due_at(array $case): void
+    {
+        $this->assertSame($case['expected'], Rules::dueAt($case['from'], $case['days']));
+    }
+
+    public static function overdueCases(): array
+    {
+        $cases = [];
+        foreach (self::load('tests/scenarios/workflow.json')['overdue'] as $case) {
+            $cases[$case['name']] = [$case];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('overdueCases')]
+    public function test_overdue(array $case): void
+    {
+        $this->assertSame($case['expected'], Rules::isOverdue(['status' => $case['status'], 'due_at' => $case['due_at']], $case['now']));
     }
 }

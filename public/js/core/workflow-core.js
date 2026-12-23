@@ -26,9 +26,31 @@
         return !user.station || user.station === station;
     }
 
-    /** Holds the step's permission and, for station steps, works at the request's station. */
+    /**
+     * Who a step is for. Seed steps only say `permission`; steps edited in workflow setup say
+     * `receiver: { type: 'permission', permission }` or `receiver: { type: 'user', user_id, fallback }`.
+     */
+    function receiverOf(step) {
+        if (step.receiver && step.receiver.type === 'user') {
+            return { type: 'user', user_id: Number(step.receiver.user_id), fallback: step.receiver.fallback || null };
+        }
+        return { type: 'permission', permission: (step.receiver && step.receiver.permission) || step.permission };
+    }
+
+    function holdsAtStation(step, user, permission, station) {
+        return hasPermission(user, permission) && (!step.station || coversStation(user, station));
+    }
+
+    /**
+     * May hold this step at all: the permission (at the request's station for station steps), or
+     * for a named-user step, that user or anyone holding the fallback permission.
+     */
     function qualifies(step, user, station) {
-        return hasPermission(user, step.permission) && (!step.station || coversStation(user, station));
+        const receiver = receiverOf(step);
+        if (receiver.type === 'user') {
+            return user.id === receiver.user_id || Boolean(receiver.fallback && holdsAtStation(step, user, receiver.fallback, station));
+        }
+        return holdsAtStation(step, user, receiver.permission, station);
     }
 
     /** The steps this request goes through: "over_limit" steps only when the value is above the limit. */
@@ -64,5 +86,33 @@
         return true;
     }
 
-    return { hasPermission, isOwner, coversStation, qualifies, route, autoReason, nextPending, canAct };
+    /**
+     * The users who get a task for `step`, from the active users only.
+     * Named user: just them when they may act; otherwise (inactive, or the requester on a "never" step)
+     * everyone holding the fallback permission. Permission step: everyone who may act. Sorted by id.
+     */
+    function receivers(step, activeUsers, requester, station) {
+        if (!step) return [];
+        const receiver = receiverOf(step);
+        if (receiver.type === 'user') {
+            const named = activeUsers.find((user) => user.id === receiver.user_id);
+            if (named && canAct(step, named, requester, station)) return [named];
+            if (!receiver.fallback) return [];
+            const fallbackStep = { ...step, receiver: { type: 'permission', permission: receiver.fallback } };
+            return receivers(fallbackStep, activeUsers, requester, station);
+        }
+        return activeUsers.filter((user) => canAct(step, user, requester, station)).sort((a, b) => a.id - b.id);
+    }
+
+    /** ISO time `days` whole days after `fromIso` (same format as PHP: 2026-12-25T08:00:00.000Z). */
+    function dueAt(fromIso, days) {
+        return new Date(new Date(fromIso).getTime() + Number(days) * 86400000).toISOString();
+    }
+
+    /** An open task whose due time has passed. Worked out when read: there is no background job. */
+    function isOverdue(task, nowIso) {
+        return task.status === 'open' && Boolean(task.due_at) && new Date(task.due_at).getTime() < new Date(nowIso).getTime();
+    }
+
+    return { hasPermission, isOwner, coversStation, receiverOf, qualifies, route, autoReason, nextPending, canAct, receivers, dueAt, isOverdue };
 });

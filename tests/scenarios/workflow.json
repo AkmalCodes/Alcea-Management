@@ -14,18 +14,21 @@
             "name": "Small stock in by a barista: bar manager verifies, ends there",
             "process": "stock_in", "requester": "barista", "station": "bar", "value": 40,
             "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "receivers": ["owner", "barManager"],
             "canAct": { "barManager": true, "kitchenManager": false, "owner": true, "barista": false, "inspector": false }
         },
         {
             "name": "Big stock out by a barista: bar manager verifies, owner approves",
             "process": "stock_out", "requester": "barista", "station": "bar", "value": 250,
             "route": ["verify", "approve"], "auto": [], "chain": ["verify", "approve", null],
+            "receivers": ["owner", "barManager"],
             "canAct": { "barManager": true, "chef": false }
         },
         {
             "name": "Value exactly at the limit stays with the manager",
             "process": "stock_out", "requester": "chef", "station": "kitchen", "value": 100,
             "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "receivers": ["owner", "kitchenManager"],
             "canAct": { "kitchenManager": true, "barManager": false }
         },
         {
@@ -37,12 +40,14 @@
             "name": "Bar manager's big request skips verify, waits for the owner",
             "process": "stock_in", "requester": "barManager", "station": "bar", "value": 500,
             "route": ["verify", "approve"], "auto": ["verify"], "chain": ["approve", null],
+            "receivers": ["owner"],
             "canAct": { "owner": true, "barManager": false, "kitchenManager": false }
         },
         {
             "name": "Bar manager working on a kitchen item still needs the kitchen manager",
             "process": "stock_out", "requester": "barManager", "station": "kitchen", "value": 30,
             "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "receivers": ["owner", "kitchenManager"],
             "canAct": { "kitchenManager": true, "barManager": false }
         },
         {
@@ -54,37 +59,75 @@
             "name": "New item always goes to the owner after the manager",
             "process": "item_create", "requester": "chef", "station": "kitchen", "value": 0,
             "route": ["verify", "approve"], "auto": [], "chain": ["verify", "approve", null],
+            "receivers": ["owner", "kitchenManager"],
             "canAct": { "kitchenManager": true, "barista": false }
         },
         {
             "name": "Delete raised by a manager waits for the owner",
             "process": "item_delete", "requester": "kitchenManager", "station": "kitchen", "value": 0,
             "route": ["verify", "approve"], "auto": ["verify"], "chain": ["approve", null],
+            "receivers": ["owner"],
             "canAct": { "owner": true, "kitchenManager": false }
         },
         {
             "name": "Damage report: the station manager assesses, even their own report",
             "process": "asset_damage", "requester": "barManager", "station": "bar", "value": 0,
             "route": ["assess"], "auto": [], "chain": ["assess", null],
+            "receivers": ["owner", "barManager"],
             "canAct": { "barManager": true, "barista": false, "kitchenManager": false, "owner": true }
         },
         {
             "name": "Disposal by a manager: inspector, owner, then the manager completes",
             "process": "asset_disposal", "requester": "kitchenManager", "station": "kitchen", "value": 1200,
             "route": ["inspect", "approve", "complete"], "auto": [], "chain": ["inspect", "approve", "complete", null],
+            "receivers": ["owner", "inspector"],
             "canAct": { "inspector": true, "kitchenManager": false, "owner": true, "barManager": false }
         },
         {
             "name": "Disposal by the owner: still inspected by someone else, approval then automatic",
             "process": "asset_disposal", "requester": "owner", "station": "bar", "value": 800,
             "route": ["inspect", "approve", "complete"], "auto": [], "chain": ["inspect", "complete", null],
+            "receivers": ["inspector"],
             "canAct": { "owner": false, "inspector": true }
         },
         {
             "name": "Asset registration by a manager waits for the owner",
             "process": "asset_register", "requester": "barManager", "station": "bar", "value": 3000,
             "route": ["approve"], "auto": [], "chain": ["approve", null],
+            "receivers": ["owner"],
             "canAct": { "owner": true, "barManager": false, "inspector": false }
+        },
+        {
+            "name": "Named user receives the approve step",
+            "process": "stock_in", "requester": "barista", "station": "bar", "value": 10,
+            "steps": [{ "code": "approve", "label": "Approve", "receiver": { "type": "user", "user_id": 6, "fallback": "stock.approve" }, "station": false, "when": "always", "self": "never" }],
+            "route": ["approve"], "auto": [], "chain": ["approve", null],
+            "receivers": ["inspector"],
+            "canAct": { "inspector": true, "barista": false }
+        },
+        {
+            "name": "Named user inactive: the fallback permission receives it",
+            "process": "stock_in", "requester": "barista", "station": "bar", "value": 10, "inactive": ["inspector"],
+            "steps": [{ "code": "approve", "label": "Approve", "receiver": { "type": "user", "user_id": 6, "fallback": "stock.approve" }, "station": false, "when": "always", "self": "never" }],
+            "route": ["approve"], "auto": [], "chain": ["approve", null],
+            "receivers": ["owner"]
+        },
+        {
+            "name": "No one can receive: the request waits with no receiver",
+            "process": "stock_in", "requester": "barManager", "station": "bar", "value": 10, "inactive": ["owner"],
+            "steps": [{ "code": "verify", "label": "Verify", "receiver": { "type": "permission", "permission": "stock.verify" }, "station": true, "when": "always", "self": "never" }],
+            "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "receivers": []
         }
+    ],
+    "due": [
+        { "from": "2026-12-23T08:00:00.000Z", "days": 2, "expected": "2026-12-25T08:00:00.000Z" },
+        { "from": "2026-12-31T20:30:00.000Z", "days": 1, "expected": "2027-01-01T20:30:00.000Z" }
+    ],
+    "overdue": [
+        { "name": "open and past due", "status": "open", "due_at": "2026-12-20T00:00:00.000Z", "now": "2026-12-23T00:00:00.000Z", "expected": true },
+        { "name": "open, due later", "status": "open", "due_at": "2026-12-25T00:00:00.000Z", "now": "2026-12-23T00:00:00.000Z", "expected": false },
+        { "name": "done tasks are never overdue", "status": "done", "due_at": "2026-12-20T00:00:00.000Z", "now": "2026-12-23T00:00:00.000Z", "expected": false },
+        { "name": "no due date", "status": "open", "due_at": null, "now": "2026-12-23T00:00:00.000Z", "expected": false }
     ]
 }

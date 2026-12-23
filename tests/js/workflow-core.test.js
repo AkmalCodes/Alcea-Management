@@ -12,9 +12,14 @@ function userFor(name) {
     return { id: base.id, station: base.station, permissions };
 }
 
+function nameOf(user) {
+    return Object.keys(scenarios.users).find((name) => scenarios.users[name].id === user.id);
+}
+
 for (const scenario of scenarios.cases) {
     test(scenario.name, () => {
-        const process = config.processes[scenario.process];
+        // A case may bring its own steps (e.g. a named-user receiver) instead of the process's seed steps.
+        const process = { ...config.processes[scenario.process], ...(scenario.steps ? { steps: scenario.steps } : {}) };
         const requester = userFor(scenario.requester);
         const steps = core.route(process, scenario.value, scenarios.limit);
         assert.deepEqual(steps.map((step) => step.code), scenario.route, 'route');
@@ -36,5 +41,24 @@ for (const scenario of scenarios.cases) {
         for (const [name, expected] of Object.entries(scenario.canAct || {})) {
             assert.equal(core.canAct(pendingStep, userFor(name), requester, scenario.station), expected, `canAct ${name}`);
         }
+
+        if (scenario.receivers) {
+            const inactive = scenario.inactive || [];
+            const active = Object.keys(scenarios.users).filter((name) => !inactive.includes(name)).map(userFor);
+            const got = core.receivers(pendingStep, active, requester, scenario.station).map(nameOf);
+            assert.deepEqual(got, scenario.receivers, 'receivers');
+        }
+    });
+}
+
+for (const due of scenarios.due) {
+    test(`dueAt ${due.from} + ${due.days} days`, () => {
+        assert.equal(core.dueAt(due.from, due.days), due.expected);
+    });
+}
+
+for (const item of scenarios.overdue) {
+    test(`overdue: ${item.name}`, () => {
+        assert.equal(core.isOverdue({ status: item.status, due_at: item.due_at }, item.now), item.expected);
     });
 }
