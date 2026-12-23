@@ -24,7 +24,7 @@
     --}}
     <section class="soft-card mb-3" data-card="quick_links" aria-labelledby="quick-title">
         <div class="soft-card-header"><h2 id="quick-title">Quick links</h2></div>
-        <div class="soft-card-body pt-1"><div class="quick-links" id="quick-links"></div></div>
+        <div class="soft-card-body quick-body"><div class="quick-links" id="quick-links"></div></div>
     </section>
 
     {{-- Totals (owner) --}}

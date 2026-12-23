@@ -568,5 +568,71 @@
         },
     });
 
-    Alcea.demoAdmin = { setupOverview, setupDetail, teamIds, visibleUserIds, dashboardCards };
+    // ---------- sample story (database/seeders/data/story.php, replayed like SampleWorkflowSeeder) ----------
+    /** [days ago, 'HH:MM'] or { minutes: N } -> a time in the past (local time). */
+    function stepTime(at, now) {
+        if (!Array.isArray(at)) return new Date(now - at.minutes * 60000);
+        const [hour, minute] = at[1].split(':').map(Number);
+        const when = new Date(now);
+        when.setDate(when.getDate() - at[0]);
+        when.setHours(hour, minute, 0, 0);
+        return when;
+    }
+
+    /**
+     * On a fresh demo (nothing saved yet), plays the sample story through the same LocalApi calls the screens use,
+     * with the clock set back for each step, so tasks, due dates, dashboards and the log have history. The visitor
+     * ends signed out, as before. Reset demo data plays it again.
+     */
+    async function playStory() {
+        const story = (window.ALCEA_DEMO_DATA || {}).story;
+        if (!story || window.ALCEA_DEMO_NO_STORY || localStorage.getItem(d.STORE_KEY)) return;
+        const RealDate = Date;
+        const realNow = RealDate.now();
+        const steps = story.steps.map((step, index) => ({ ...step, index, time: stepTime(step.at, realNow).getTime() }))
+            .sort((a, b) => a.time - b.time || a.index - b.index);
+        const ids = {};
+        const session = localStorage.getItem(d.SESSION_KEY);
+        // The sample stock, usage history and expiry dates are made on the real clock first; only the story is back-dated.
+        d.save(d.load());
+        d.setFast(true);
+        try {
+            for (const step of steps) {
+                // Every "now" inside the engine (created_at, due dates, log times) reads this step's time.
+                const at = step.time;
+                globalThis.Date = class extends RealDate {
+                    constructor(...args) { if (args.length) super(...args); else super(at); }
+                    static now() { return at; }
+                };
+                localStorage.setItem(d.SESSION_KEY, JSON.stringify({ email: step.as }));
+                const state = d.load();
+                const item = step.item && state.items.find((row) => row.name === step.item);
+                const asset = step.asset && state.assets.find((row) => row.tag === step.asset);
+                const id = ids[step.key];
+                const calls = {
+                    adjust: () => LocalApi.adjustStock(item.id, step.change, step.reason),
+                    count: () => LocalApi.countStock(item.id, step.counted, step.reason),
+                    damage: () => LocalApi.reportDamage(asset.id, step.reason),
+                    dispose: () => LocalApi.raiseDisposal(asset.id, { method: step.method, reason: step.reason }),
+                    act: () => LocalApi.actOnRequest(id, { decision: step.decision, remark: step.remark || '', fields: step.fields || {} }),
+                    resubmit: () => LocalApi.resubmitRequest(id, { amount: step.amount, remark: step.remark || '' }),
+                    cancel: () => LocalApi.cancelRequest(id, step.remark || ''),
+                };
+                const result = await calls[step.do]();
+                ids[step.key] = result.request.id;
+            }
+        } catch (error) {
+            console.warn('Sample story stopped early:', error);
+        } finally {
+            globalThis.Date = RealDate;
+            d.setFast(false);
+            if (session) localStorage.setItem(d.SESSION_KEY, session); else localStorage.removeItem(d.SESSION_KEY);
+        }
+        return ids;
+    }
+
+    // app.js waits for this before it starts the page.
+    Alcea.demoReady = playStory();
+
+    Alcea.demoAdmin = { setupOverview, setupDetail, teamIds, visibleUserIds, dashboardCards, playStory };
 })(window.Alcea);

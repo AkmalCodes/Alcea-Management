@@ -452,7 +452,11 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
 .sheet-foot { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0 1.3rem 1.3rem; }
 
 /* label box + field, like the original inventory form */
-.field-group { display: flex; border-radius: var(--alcea-radius); box-shadow: 0 0 0 1px var(--alcea-tint-strong); overflow: hidden; background: var(--alcea-card); }
+/* no overflow:hidden (it would cut off (i) bubbles): the first and last parts round their own corners */
+.field-group { display: flex; border-radius: var(--alcea-radius); box-shadow: 0 0 0 1px var(--alcea-tint-strong); background: var(--alcea-card); }
+.field-group > :first-child { border-radius: var(--alcea-radius) 0 0 var(--alcea-radius); }
+.field-group > :last-child { border-radius: 0 var(--alcea-radius) var(--alcea-radius) 0; }
+.field-group > :only-child { border-radius: var(--alcea-radius); }
 .field-group > label {
     flex: 0 0 130px;
     background: var(--alcea-label-bg);
@@ -463,7 +467,8 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
     display: flex;
     align-items: center;
 }
-.field-group > .form-control, .field-group > .form-select { border: 0; border-radius: 0; box-shadow: none; font-size: 0.92rem; }
+.field-group > .form-control, .field-group > .form-select { border: 0; box-shadow: none; font-size: 0.92rem; }
+.field-group > .form-control:not(:last-child), .field-group > .form-select:not(:last-child) { border-radius: 0; }
 .field-group:focus-within { box-shadow: 0 0 0 2px var(--alcea-line); }
 .field-group.is-invalid { box-shadow: 0 0 0 1.5px var(--alcea-danger); }
 .field-error { color: var(--alcea-danger); font-size: 0.8rem; margin-top: 0.25rem; }
@@ -711,7 +716,11 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
 .team-tree li { padding: 0.2rem 0; font-size: 0.9rem; }
 
 /* ===== Role dashboards ===== */
-.quick-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.4rem; }
+/* even space on all four sides; the links sit centred as a group, a short last row too */
+.quick-body { padding: 0.9rem 1.1rem; }
+.quick-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 0.5rem; }
+.quick-links .quick-link { flex: 1 1 170px; max-width: 200px; }
+@media (max-width: 575.98px) { .quick-links .quick-link { flex-basis: 140px; max-width: none; } }
 .quick-link { display: flex; flex-direction: column; gap: 0; min-width: 0; text-align: left; padding: 0.45rem 0.7rem; border-radius: var(--alcea-radius-lg);
     border: 1px solid var(--alcea-tint-strong); background: var(--alcea-card); color: var(--alcea-text); text-decoration: none; }
 .quick-link:hover { background: var(--alcea-tint); color: var(--alcea-text); box-shadow: inset 3px 0 0 var(--alcea-green); }
@@ -850,3 +859,39 @@ html.theme-animating, html.theme-animating * { transition: background-color 0.3s
 }
 [data-bs-theme="dark"] .quick-link { color: var(--alcea-text); }
 [data-bs-theme="dark"] .quick-link strong { color: #5cc795; }
+
+/* "Hi, name (role)" only on wide screens: at 990px and below the page's own "Welcome back, name" shows it */
+@media (max-width: 990px) { .top-user { display: none; } }
+
+/* ===== (i) info buttons: hover or focus on a computer, tap on a phone ===== */
+.info-tip { position: relative; display: inline-flex; vertical-align: middle; margin-left: 0.2rem; font-family: system-ui, sans-serif; font-weight: 400; }
+.info-tip.d-none { display: none; }
+.info-tip-btn {
+    display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; padding: 0;
+    border: 0; border-radius: 50%; background: none; color: var(--alcea-green); opacity: 0.7; cursor: help;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.info-tip-btn:hover, .info-tip.open .info-tip-btn, .info-tip-btn:focus-visible { opacity: 1; transform: scale(1.1); }
+.info-tip-bubble {
+    position: absolute; z-index: 1100; top: calc(100% + 8px); left: 50%;
+    width: max-content; max-width: min(260px, calc(100vw - 2rem));
+    padding: 0.55rem 0.75rem; border-radius: var(--alcea-radius-lg);
+    background: var(--alcea-tooltip); color: #fff; box-shadow: var(--alcea-shadow-lift);
+    font-size: 0.8rem; line-height: 1.4; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transform: translate(calc(-50% + var(--tip-shift, 0px)), -4px);
+    transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s;
+}
+/* small arrow pointing at the (i) */
+.info-tip-bubble::before {
+    content: ""; position: absolute; top: -5px; left: calc(50% - var(--tip-shift, 0px)); width: 10px; height: 10px;
+    background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 2px;
+}
+.info-tip.open .info-tip-bubble, .info-tip-btn:focus-visible + .info-tip-bubble {
+    opacity: 1; visibility: visible; pointer-events: auto; transform: translate(calc(-50% + var(--tip-shift, 0px)), 0); transition-delay: 0s;
+}
+@media (hover: hover) {
+    .info-tip:hover .info-tip-bubble { opacity: 1; visibility: visible; transform: translate(calc(-50% + var(--tip-shift, 0px)), 0); transition-delay: 0s; }
+}
+.field-group > label .info-tip-btn { width: 1.15rem; height: 1.15rem; }
+h2 .info-tip { margin-left: 0.3rem; }

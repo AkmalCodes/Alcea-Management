@@ -30,9 +30,8 @@
                 <div class="soft-card-body pt-1" id="role-list"><div class="skeleton" style="height:180px"></div></div>
             </section>
             <section class="soft-card mt-3" aria-labelledby="tree-title">
-                <div class="soft-card-header"><h2 id="tree-title">Who reports to whom</h2></div>
+                <div class="soft-card-header"><h2 id="tree-title">Who reports to whom <x-info label="Why it matters">Managers see the requests and log lines of everyone below them.</x-info></h2></div>
                 <div class="soft-card-body pt-1">
-                    <p class="small text-muted mb-2">Managers see the requests and log lines of everyone below them.</p>
                     <div id="team-tree"><div class="skeleton" style="height:120px"></div></div>
                 </div>
             </section>

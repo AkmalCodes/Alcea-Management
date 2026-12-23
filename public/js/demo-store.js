@@ -35,7 +35,10 @@ window.Alcea = window.Alcea || {};
         return local.toISOString().slice(0, 10);
     };
     // A short pause so the demo behaves like a network call (loading states show) without feeling slow.
-    const wait = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+    // While the sample story replays (demo-admin.js) the pause is skipped.
+    let fast = false;
+    const wait = (ms = 60) => (fast ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms)));
+    const setFast = (on) => { fast = Boolean(on); };
     const clone = (value) => JSON.parse(JSON.stringify(value));
 
     function validationError(errors) {
@@ -688,5 +691,6 @@ window.Alcea = window.Alcea || {};
         load, save, wait, nowIso, round2, dateOnly, clone, day, validationError, ApiError, audit, diff, refuse, accessSnapshot,
         requireUser, requirePermission, currentUser, toClient, rules, rolePermissions, stationLabel,
         present, findItem, paginate, pushAction, readItemForm, shrinkImage, PER_PAGE,
+        setFast, STORE_KEY, SESSION_KEY,
     };
 })(window.Alcea);

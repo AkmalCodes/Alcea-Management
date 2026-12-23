@@ -19,9 +19,8 @@
                 <div class="soft-card-body pt-1" id="process-list"><div class="skeleton" style="height:240px"></div></div>
             </section>
             <section class="soft-card mt-3" aria-labelledby="limit-title">
-                <div class="soft-card-header"><h2 id="limit-title">Approval limit</h2></div>
+                <div class="soft-card-header"><h2 id="limit-title">Approval limit <x-info label="About the approval limit">Steps set to "Only over the approval limit" apply when a request is worth more than this.</x-info></h2></div>
                 <form class="soft-card-body" id="limit-form" novalidate>
-                    <p class="small text-muted mb-2">Steps set to "Only over the approval limit" apply when a request is worth more than this.</p>
                     <div class="d-flex gap-2 align-items-start">
                         <div class="field-group flex-grow-1 mb-0">
                             <label class="visually-hidden" for="approval-limit">Approval limit (RM)</label>

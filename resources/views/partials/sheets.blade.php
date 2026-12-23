@@ -86,9 +86,9 @@
                 <img id="item-image-preview" src="/img/items/dry.svg" alt="Item photo preview">
                 <div>
                     <label class="btn-alcea-outline btn-sm mb-1" for="item-image">Choose photo</label>
+                    <x-info label="Photo formats">Optional. JPG, PNG, WebP or GIF, up to 2 MB.</x-info>
                     <input class="visually-hidden" type="file" id="item-image" name="image" accept="image/jpeg,image/png,image/webp,image/gif">
                     <button type="button" class="btn btn-link btn-sm text-danger d-none" id="item-remove-image">Remove photo</button>
-                    <div class="form-hint">JPG, PNG, WebP or GIF, up to 2 MB. Optional.</div>
                 </div>
             </div>
 
@@ -108,20 +108,18 @@
                 </div>
                 <div class="col-md-6">
                     <div class="field-group">
-                        <label for="item-station">Station *</label>
+                        <label for="item-station">Station * <x-info label="About station">That station's manager verifies this item's requests.</x-info></label>
                         <select class="form-select" id="item-station" name="station" required>
                             <option value="bar">Bar</option>
                             <option value="kitchen">Kitchen</option>
                             <option value="store">Store</option>
                         </select>
-                        <div class="form-hint">That station's manager verifies its requests.</div>
                     </div>
                 </div>
                 <div class="col-md-6">
                     <div class="field-group">
-                        <label for="item-quantity">Quantity *</label>
+                        <label for="item-quantity">Quantity * <x-info label="Why quantity is locked" id="item-quantity-hint" class="d-none">Change stock with Stock in, Stock out or Count, so every change is approved and logged.</x-info></label>
                         <input class="form-control" id="item-quantity" name="quantity" type="number" min="0" step="0.01" inputmode="decimal" required>
-                        <div class="form-hint d-none" id="item-quantity-hint">Change stock with Stock in, Stock out or Count.</div>
                     </div>
                 </div>
                 <div class="col-md-6">
@@ -135,7 +133,6 @@
                     <div class="field-group">
                         <label for="item-unit-cost">Cost per unit (RM)</label>
                         <input class="form-control" id="item-unit-cost" name="unit_cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
-                        <div class="form-hint">Sets the value of stock changes, compared with the approval limit.</div>
                     </div>
                 </div>
                 <div class="col-md-6">
@@ -198,8 +195,10 @@
             <input class="form-control mb-3" id="adjust-reason" name="reason" list="adjust-reasons" maxlength="255" placeholder="Optional, e.g. Delivery received">
             <datalist id="adjust-reasons"></datalist>
             <p class="form-hint mb-2" id="adjust-count-note" aria-live="polite"></p>
-            <p class="form-hint mb-2">Sent as a request. It is applied at once if your role may approve it.</p>
-            <button type="submit" class="btn-alcea w-100">Send</button>
+            <div class="d-flex align-items-center gap-2">
+                <button type="submit" class="btn-alcea flex-grow-1">Send</button>
+                <x-info label="What happens next">Sent as a request for approval. It applies at once if your role may approve it.</x-info>
+            </div>
         </form>
     </div>
 </div>

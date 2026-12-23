@@ -568,6 +568,59 @@ window.Alcea = window.Alcea || {};
         });
     }
 
+    // ---------- (i) info buttons ----------
+    /**
+     * Hover and keyboard focus are handled in CSS. A tap (or click) pins the bubble open until the next tap elsewhere
+     * or Escape. Before showing, the bubble is nudged sideways so it never leaves the screen.
+     */
+    function placeTip(tip) {
+        const bubble = tip.querySelector('.info-tip-bubble');
+        if (!bubble) return;
+        bubble.style.setProperty('--tip-shift', '0px');
+        const rect = bubble.getBoundingClientRect();
+        const margin = 8;
+        let shift = 0;
+        if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right;
+        if (rect.left + shift < margin) shift = margin - rect.left;
+        bubble.style.setProperty('--tip-shift', `${Math.round(shift)}px`);
+    }
+
+    function closeTips(except = null) {
+        document.querySelectorAll('.info-tip.open').forEach((tip) => {
+            if (tip === except) return;
+            tip.classList.remove('open');
+            tip.querySelector('.info-tip-btn')?.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function initInfoTips() {
+        document.addEventListener('click', (event) => {
+            const button = event.target.closest('.info-tip-btn');
+            if (!button) {
+                if (!event.target.closest('.info-tip-bubble')) closeTips();
+                return;
+            }
+            // Inside a <label> the tap must not focus or toggle the field.
+            event.preventDefault();
+            const tip = button.closest('.info-tip');
+            closeTips(tip);
+            const open = tip.classList.toggle('open');
+            button.setAttribute('aria-expanded', String(open));
+            if (open) placeTip(tip);
+        });
+        document.addEventListener('mouseover', (event) => {
+            const tip = event.target.closest?.('.info-tip');
+            if (tip && !tip.contains(event.relatedTarget)) placeTip(tip);
+        });
+        document.addEventListener('focusin', (event) => {
+            const tip = event.target.closest?.('.info-tip');
+            if (tip) placeTip(tip);
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && document.querySelector('.info-tip.open')) closeTips();
+        });
+    }
+
     // ---------- light / dark ----------
     function initTheme() {
         const root = document.documentElement;
@@ -958,8 +1011,11 @@ window.Alcea = window.Alcea || {};
         link, money, statusChip, stationLabel, usageChart, refreshBadges,
     };
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
         initTheme();
+        initInfoTips();
+        // Demo only: a fresh demo first plays its sample story (a moment, once).
+        if (Alcea.demoReady) await Alcea.demoReady;
         if (!applyAuthState()) return;
         initSheets();
         initNav();

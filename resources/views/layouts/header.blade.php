@@ -14,7 +14,7 @@
                 <span class="theme-knob" aria-hidden="true"></span>
             </button>
 
-            <span class="top-user d-none d-sm-inline me-1" data-show="in">Hi, <strong data-user-name>{{ $user?->name }}</strong> <span class="role-badge" data-user-role>{{ $user?->role?->role_name }}</span></span>
+            <span class="top-user me-1" data-show="in">Hi, <strong data-user-name>{{ $user?->name }}</strong> <span class="role-badge" data-user-role>{{ $user?->role?->role_name }}</span></span>
 
             <button type="button" class="top-link" data-show="out" data-open="login-sheet" aria-label="Login">
                 <span>Login</span>

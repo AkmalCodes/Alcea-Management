@@ -23,6 +23,8 @@ Alcea is a management app for a small café: every change goes through an approv
 - **Light and dark mode**: a sun / moon switch in the header, remembered per browser; the first visit follows the device setting.
 - **Works on phones**: the menu slides open from an animated button, and tables turn into cards on small screens.
 
+**Sample history**: a fresh install (`php artisan migrate --seed`) and a fresh demo both replay the same 16 sample requests from the last 20 days (`database/seeders/data/story.php`): approved, returned and fixed, rejected, cancelled, overdue, waiting for the owner and waiting for the inspector, so every task list, dashboard and the log have something to show. Both test suites check that the two end in the same state.
+
 | Account | Role | Station | Can |
 |---|---|---|---|
 | `owner@alcea.test` | Employer | all | everything, final approval, Team, Workflows, Logs |

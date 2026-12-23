@@ -40,5 +40,10 @@ class DatabaseSeeder extends Seeder
             unset($row['bought_months_ago']);
             Asset::updateOrCreate(['tag' => $row['tag']], [...$row, 'purchase_date' => now()->subMonthsNoOverflow($months)->toDateString()]);
         }
+
+        // Sample requests, tasks and log history (data/story.php). Tests start from an empty history instead.
+        if (! app()->runningUnitTests()) {
+            $this->call(SampleWorkflowSeeder::class);
+        }
     }
 }
