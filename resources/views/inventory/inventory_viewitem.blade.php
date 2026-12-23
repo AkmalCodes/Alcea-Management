@@ -14,9 +14,10 @@
                 <h1 id="item-title">Loading…</h1>
                 <div class="mt-1" id="item-subtitle"></div>
             </div>
-            <div class="d-flex flex-wrap gap-2" id="item-actions">
+            <div class="d-flex flex-wrap gap-2" id="item-actions" data-permission="stock.request" hidden>
                 <button type="button" class="btn-alcea" data-act="in">+ Stock in</button>
                 <button type="button" class="btn-alcea-outline" data-act="out">− Stock out</button>
+                <button type="button" class="btn-alcea-outline" data-act="count">Count</button>
                 <button type="button" class="btn-alcea-outline" data-act="edit">Edit</button>
                 <button type="button" class="btn-alcea-outline text-danger" data-act="delete">Delete</button>
             </div>
@@ -31,6 +32,14 @@
             </section>
         </div>
         <div class="col-lg-7">
+            <section class="soft-card mb-3" id="item-open-wrap" hidden>
+                <div class="soft-card-header"><h2>Open requests</h2></div>
+                <div class="soft-card-body pt-1" id="item-open"></div>
+            </section>
+            <section class="soft-card mb-3">
+                <div class="soft-card-header"><h2>Usage and forecast</h2><span class="item-sub small">ARIMA(1,1,1) on monthly usage</span></div>
+                <div class="soft-card-body" id="item-forecast"><div class="skeleton" style="height:190px"></div></div>
+            </section>
             <section class="soft-card">
                 <div class="soft-card-header"><h2>Stock history</h2><span class="item-sub small">Newest first</span></div>
                 <div class="soft-card-body pt-1" id="item-history"><div class="skeleton" style="height:220px"></div></div>

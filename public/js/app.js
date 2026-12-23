@@ -77,6 +77,91 @@ window.Alcea = window.Alcea || {};
         return (config.links.item || '/inventory/{id}').replace('{id}', encodeURIComponent(id));
     }
 
+    /** Link to a detail page: link('request', 5) -> /requests/5 (app) or /requests/view/?id=5 (demo). */
+    function link(name, id) {
+        return (config.links[name] || '').replace('{id}', encodeURIComponent(id));
+    }
+
+    function money(value) {
+        return `RM ${(Number(value) || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    const STATUS_TAGS = {
+        pending: ['amber', 'Pending'],
+        returned: ['amber', 'Returned to you'],
+        approved: ['', 'Approved'],
+        rejected: ['danger', 'Rejected'],
+        cancelled: ['muted', 'Cancelled'],
+        active: ['', 'Active'],
+        damaged: ['danger', 'Damaged'],
+        disposal_pending: ['amber', 'Disposal pending'],
+        disposed: ['muted', 'Disposed'],
+    };
+
+    /** Status chip for a request or an asset (label always written out, never colour alone). */
+    function statusChip(status, labelOverride) {
+        const [tone, label] = STATUS_TAGS[status] || ['', status];
+        return `<span class="tag ${tone}">${esc(labelOverride || label)}</span>`;
+    }
+
+    function stationLabel(code) {
+        return ({ bar: 'Bar', kitchen: 'Kitchen', store: 'Store' })[code] || (code ? String(code) : 'All stations');
+    }
+
+    /**
+     * Monthly usage (actual, last 12 full months) and the ARIMA forecast (next months) as one bar chart.
+     * One measure, one axis. Forecast bars are lighter, hatched and labelled, and a table view follows,
+     * so the two kinds never rely on colour alone. Colours checked with the dataviz palette validator.
+     */
+    function usageChart(usage, forecast, unit) {
+        const bars = [
+            ...usage.map((row) => ({ ...row, kind: 'actual' })),
+            ...forecast.map((row) => ({ ...row, kind: 'forecast' })),
+        ];
+        if (!bars.length) return emptyState('No usage recorded yet.');
+        const max = Math.max(...bars.map((bar) => Number(bar.quantity) || 0), 1);
+        const monthName = (period) => new Date(`${period}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short' });
+        const longName = (period) => new Date(`${period}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        const columns = bars.map((bar) => {
+            const height = Math.max(2, Math.round(((Number(bar.quantity) || 0) / max) * 100));
+            const tip = `${longName(bar.period)}: ${qty(bar.quantity)} ${unit} ${bar.kind === 'forecast' ? '(forecast)' : 'used'}`;
+            return `<div class="usage-col ${bar.kind}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}">
+                <div class="usage-track">${bar.kind === 'forecast' ? `<span class="usage-value">${esc(qty(bar.quantity))}</span>` : ''}<span class="usage-bar" style="height:${height}%"></span></div>
+                <span class="usage-label">${esc(monthName(bar.period))}</span>
+            </div>`;
+        }).join('');
+        const tableRows = bars.map((bar) => `<tr><td>${esc(longName(bar.period))}</td><td>${bar.kind === 'forecast' ? 'Forecast' : 'Used'}</td><td class="text-end">${esc(qty(bar.quantity))} ${esc(unit)}</td></tr>`).join('');
+        return `<div class="usage-legend small"><span><i class="legend-swatch actual"></i>Used per month</span>${forecast.length ? '<span><i class="legend-swatch forecast"></i>ARIMA forecast</span>' : ''}</div>
+            <div class="usage-chart" role="img" aria-label="Monthly usage in ${esc(unit)}, with the forecast for the next months">${columns}</div>
+            <div class="usage-tip" hidden></div>
+            <details class="mt-2 small"><summary>Show as a table</summary>
+                <table class="table table-sm mb-0 mt-2"><thead><tr><th>Month</th><th>Kind</th><th class="text-end">Quantity</th></tr></thead><tbody>${tableRows}</tbody></table>
+            </details>`;
+    }
+
+    // Hover / focus tooltip for the usage chart (one listener for every chart on the page).
+    function initChartTips() {
+        const show = (event) => {
+            const column = event.target.closest('.usage-col');
+            const chart = event.target.closest('.usage-chart');
+            if (!column || !chart) return;
+            const tip = chart.nextElementSibling;
+            tip.textContent = column.dataset.tip;
+            tip.hidden = false;
+            const box = chart.getBoundingClientRect();
+            const col = column.getBoundingClientRect();
+            tip.style.left = `${Math.min(Math.max(col.left - box.left + col.width / 2, 60), box.width - 60)}px`;
+        };
+        const hide = (event) => {
+            const chart = event.target.closest('.usage-chart');
+            if (chart) chart.nextElementSibling.hidden = true;
+        };
+        document.addEventListener('mouseover', show);
+        document.addEventListener('focusin', show);
+        document.addEventListener('mouseout', hide);
+        document.addEventListener('focusout', hide);
+    }
+
     const icons = {
         plus: '<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 3.5a.6.6 0 0 1 .6.6v3.3h3.3a.6.6 0 0 1 0 1.2H8.6v3.3a.6.6 0 0 1-1.2 0V8.6H4.1a.6.6 0 0 1 0-1.2h3.3V4.1A.6.6 0 0 1 8 3.5"/></svg>',
         minus: '<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 8a.6.6 0 0 1 .6-.6h7.8a.6.6 0 0 1 0 1.2H4.1A.6.6 0 0 1 3.5 8"/></svg>',
@@ -93,6 +178,7 @@ window.Alcea = window.Alcea || {};
             const days = daysUntil(item.expiration_date);
             tags.push(`<span class="tag amber">${days < 0 ? 'Expired' : 'Expiring'}</span>`);
         }
+        if (item.open_requests_count > 0) tags.push(`<span class="tag" title="Requests waiting for approval">${item.open_requests_count} open request${item.open_requests_count > 1 ? 's' : ''}</span>`);
         return tags.join(' ');
     }
 
@@ -375,6 +461,22 @@ window.Alcea = window.Alcea || {};
         }
     }
 
+    /** Number of requests waiting for the signed-in user, on the Requests menu entry. */
+    async function refreshBadges() {
+        if (!api.currentUser()) return;
+        try {
+            const counts = await api.requestCounts();
+            document.querySelectorAll('[data-badge="tasks"]').forEach((badge) => {
+                const total = counts.tasks + counts.returned;
+                badge.textContent = String(total);
+                badge.hidden = total === 0;
+                badge.title = `${counts.tasks} waiting for you${counts.returned ? `, ${counts.returned} returned to you` : ''}`;
+            });
+        } catch (error) {
+            // The badge is a hint only; the page works without it.
+        }
+    }
+
     function initNav() {
         const toggle = document.querySelector('.nav-toggle');
         const nav = document.getElementById('site-nav');
@@ -418,12 +520,20 @@ window.Alcea = window.Alcea || {};
             document.getElementById('item-image-preview').src = src;
         },
 
+        /** An existing item's stock changes through stock in / out / count, never through the edit form. */
+        setQuantityEditable(editable) {
+            const input = this.element().quantity;
+            input.disabled = !editable;
+            document.getElementById('item-quantity-hint').classList.toggle('d-none', editable);
+        },
+
         openAdd(onSaved) {
             this.onSaved = onSaved;
             this.editingId = null;
             this.reset();
             document.getElementById('item-sheet-title').textContent = 'Add inventory item';
-            this.element().querySelector('[type=submit]').textContent = 'Add item';
+            this.element().querySelector('[type=submit]').textContent = 'Send for approval';
+            this.setQuantityEditable(true);
             document.getElementById('item-remove-image').classList.add('d-none');
             openSheet('item-sheet');
         },
@@ -433,12 +543,13 @@ window.Alcea = window.Alcea || {};
             this.editingId = id;
             this.reset();
             document.getElementById('item-sheet-title').textContent = 'Edit inventory item';
-            this.element().querySelector('[type=submit]').textContent = 'Save changes';
+            this.element().querySelector('[type=submit]').textContent = 'Send changes';
+            this.setQuantityEditable(false);
             openSheet('item-sheet');
             try {
                 const { item } = await api.getItem(id);
                 const form = this.element();
-                ['name', 'category', 'description', 'quantity', 'unit', 'reorder_level', 'storage_location',
+                ['name', 'category', 'station', 'description', 'quantity', 'unit', 'unit_cost', 'reorder_level', 'storage_location',
                     'expiration_date', 'supplier_name', 'supplier_contact'].forEach((field) => {
                     if (form[field]) form[field].value = item[field] ?? '';
                 });
@@ -478,6 +589,7 @@ window.Alcea = window.Alcea || {};
                 event.preventDefault();
                 const data = new FormData(form);
                 if (!form.image.files.length) data.delete('image');
+                if (this.editingId) data.delete('quantity');
                 const button = form.querySelector('[type=submit]');
                 try {
                     const result = await withBusy(button, () => (this.editingId
@@ -508,7 +620,7 @@ window.Alcea = window.Alcea || {};
             form.reset();
             clearErrors(form);
             document.getElementById('adjust-item-name').textContent = item.name;
-            document.getElementById('adjust-current').textContent = `${qty(item.quantity)} ${item.unit} in stock`;
+            document.getElementById('adjust-current').textContent = `${qty(item.quantity)} ${item.unit} in stock · ${stationLabel(item.station)}`;
             form.querySelectorAll('[data-unit]').forEach((element) => { element.textContent = item.unit; });
             this.setDirection(direction);
             openSheet('adjust-sheet');
@@ -521,9 +633,12 @@ window.Alcea = window.Alcea || {};
                 button.classList.toggle('active', active);
                 button.setAttribute('aria-pressed', String(active));
             });
+            // 1 = stock in, -1 = stock out, 0 = stock count (enter what is on the shelf).
             const reasons = direction > 0
-                ? ['Delivery received', 'Stock count correction', 'Returned to stock']
-                : ['Used in service', 'Wastage', 'Expired', 'Stock count correction'];
+                ? ['Delivery received', 'Returned to stock']
+                : direction < 0 ? ['Used in service', 'Wastage', 'Expired'] : ['Monthly stock count', 'Spot check'];
+            document.getElementById('adjust-amount-label').textContent = direction === 0 ? 'Counted on the shelf' : 'Amount';
+            document.querySelector('#adjust-form .quick-amounts').classList.toggle('d-none', direction === 0);
             document.getElementById('adjust-reasons').innerHTML = reasons.map((reason) => `<option value="${esc(reason)}">`).join('');
             this.updatePreview();
         },
@@ -531,10 +646,17 @@ window.Alcea = window.Alcea || {};
         updatePreview() {
             const form = document.getElementById('adjust-form');
             const amount = Math.abs(Number(form.amount.value) || 0);
-            const after = (Number(this.item?.quantity) || 0) + this.direction * amount;
-            document.getElementById('adjust-after').textContent = amount
-                ? `After: ${qty(after)} ${this.item.unit}`
-                : '';
+            const current = Number(this.item?.quantity) || 0;
+            const note = document.getElementById('adjust-after');
+            if (this.direction === 0) {
+                const difference = amount - current;
+                note.textContent = form.amount.value === '' ? '' : `Difference: ${difference > 0 ? '+' : ''}${qty(difference)} ${this.item.unit}`;
+                document.getElementById('adjust-count-note').textContent = note.textContent;
+                return;
+            }
+            document.getElementById('adjust-count-note').textContent = '';
+            const after = current + this.direction * amount;
+            note.textContent = amount ? `After: ${qty(after)} ${this.item.unit}` : '';
         },
 
         init() {
@@ -553,19 +675,22 @@ window.Alcea = window.Alcea || {};
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
                 const amount = Math.abs(Number(form.amount.value) || 0);
-                if (!amount) {
-                    showErrors(form, { errors: { amount: ['Enter how much came in or went out.'] } });
+                if (this.direction === 0 ? form.amount.value === '' : !amount) {
+                    showErrors(form, { errors: { amount: [this.direction === 0 ? 'Enter what you counted.' : 'Enter how much came in or went out.'] } });
                     return;
                 }
                 const button = form.querySelector('[type=submit]');
                 try {
-                    const result = await withBusy(button, () => api.adjustStock(this.item.id, this.direction * amount, form.reason.value));
+                    // Every change is a request: applied now if your role may approve it, otherwise sent on.
+                    const result = await withBusy(button, () => (this.direction === 0
+                        ? api.countStock(this.item.id, amount, form.reason.value)
+                        : api.adjustStock(this.item.id, this.direction * amount, form.reason.value)));
                     closeSheet('adjust-sheet');
                     toast(result.message);
                     this.onSaved?.(result.item);
                 } catch (error) {
                     // The server names the field "change"; the form calls it "amount".
-                    if (error.errors?.change) error.errors = { amount: error.errors.change };
+                    if (error.errors?.change || error.errors?.counted) error.errors = { amount: error.errors.change || error.errors.counted };
                     showErrors(form, error);
                 }
             });
@@ -575,13 +700,14 @@ window.Alcea = window.Alcea || {};
     async function deleteItem(item, onDeleted) {
         const ok = await confirmDialog({
             title: `Delete ${item.name}?`,
-            message: 'It disappears from the inventory list. Its stock history stays on the dashboard.',
+            message: 'This raises a delete request. Once approved, the item leaves the list; its stock history stays on the dashboard.',
+            confirmText: 'Send request',
         });
         if (!ok) return;
         try {
             const result = await api.deleteItem(item.id);
             toast(result.message);
-            onDeleted?.();
+            onDeleted?.(result.request);
         } catch (error) {
             toast(error.message, 'error');
         }
@@ -595,6 +721,7 @@ window.Alcea = window.Alcea || {};
         statusTags, stockMeter, thumb, emptyState, renderPager,
         toast, openSheet, closeSheet, confirmDialog, showErrors, clearErrors,
         itemForm, adjustForm, deleteItem, can,
+        link, money, statusChip, stationLabel, usageChart, refreshBadges,
     };
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -605,6 +732,8 @@ window.Alcea = window.Alcea || {};
         initDemoBanner();
         itemForm.init();
         adjustForm.init();
+        initChartTips();
+        refreshBadges();
         document.dispatchEvent(new CustomEvent('alcea:ready'));
     });
 })(window.Alcea);

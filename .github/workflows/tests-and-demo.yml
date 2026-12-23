@@ -1,6 +1,6 @@
 # Runs the tests on every push and pull request.
 # On main, it then builds the static browser demo (php artisan demo:build)
-# and publishes it to GitHub Pages at https://alcea.akmalcodes.quest
+# with the ARIMA forecast of the sample usage, and publishes it to GitHub Pages at https://alcea.akmalcodes.quest
 name: Tests and demo
 
 on:
@@ -36,8 +36,24 @@ jobs:
           cp .env.example .env
           php artisan key:generate
 
-      - name: Run tests
+      - name: Run PHP tests
         run: vendor/bin/phpunit
+
+      # The workflow rules exist twice (PHP for the server, JS for the browser demo):
+      # both run the same tests/scenarios/workflow.json.
+      - name: Run JavaScript rule tests
+        run: node --test tests/js/workflow-core.test.js
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: forecasting/requirements.txt
+
+      - name: Run forecast tests
+        run: |
+          pip install -r forecasting/requirements.txt
+          cd forecasting && python -m pytest -q
 
   build-demo:
     needs: test
@@ -51,6 +67,15 @@ jobs:
           php-version: '8.5'
           coverage: none
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: forecasting/requirements.txt
+
+      - name: Install forecast packages
+        run: pip install -r forecasting/requirements.txt
+
       - name: Install PHP packages
         run: composer install --no-interaction --prefer-dist --no-progress --no-dev
 
@@ -58,7 +83,7 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
-          php artisan demo:build --cname=alcea.akmalcodes.quest
+          ALCEA_PYTHON=python php artisan demo:build --forecast --cname=alcea.akmalcodes.quest
 
       - uses: actions/upload-pages-artifact@v3
         with:

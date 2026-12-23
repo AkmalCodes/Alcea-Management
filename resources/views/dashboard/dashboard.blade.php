@@ -11,7 +11,7 @@
             <h1>Welcome back, <span class="accent" data-user-name>{{ $alcea['demo'] ? '' : auth()->user()?->name }}</span></h1>
             <p>Here is what needs attention in the kitchen today.</p>
         </div>
-        <button type="button" class="btn-alcea" data-add-item>
+        <button type="button" class="btn-alcea" data-add-item data-permission="stock.request" hidden>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2"/></svg>
             Add item
         </button>
@@ -53,6 +53,30 @@
                 <div id="category-legend" class="small"></div>
             </div>
             <div class="split-bar" id="category-bar"></div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-0">
+        {{-- Requests waiting for me --}}
+        <div class="col-lg-6">
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>Waiting for you <span class="tag amber ms-1" id="tasks-count">–</span></h2>
+                    <a class="small" href="{{ $alcea['links']['requests'] }}">All requests</a>
+                </div>
+                <div class="soft-card-body pt-1" id="tasks-list"><div class="skeleton" style="height:140px"></div></div>
+            </section>
+        </div>
+
+        {{-- ARIMA forecast --}}
+        <div class="col-lg-6">
+            <section class="soft-card h-100">
+                <div class="soft-card-header">
+                    <h2>Forecast this month</h2>
+                    <span class="item-sub small">ARIMA(1,1,1) on monthly usage</span>
+                </div>
+                <div class="soft-card-body pt-1" id="forecast-list"><div class="skeleton" style="height:140px"></div></div>
+            </section>
         </div>
     </div>
 

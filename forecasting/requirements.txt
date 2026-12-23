@@ -1,0 +1,4 @@
+# Forecast script (forecasting/forecast.py). pmdarima brings statsmodels, scipy and scikit-learn.
+pmdarima==2.1.1
+numpy>=2.0
+pytest>=8.0

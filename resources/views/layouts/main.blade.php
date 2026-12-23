@@ -63,6 +63,8 @@
     <script src="/js/api.js"></script>
     @if ($alcea['demo'])
         <script src="/js/demo-store.js"></script>
+        <script src="/js/core/workflow-core.js"></script>
+        <script src="/js/demo-workflow.js"></script>
     @endif
     <script src="/js/app.js"></script>
     @yield('scripts')

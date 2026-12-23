@@ -4,21 +4,25 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\InventoryRequest;
 use App\Models\Inventory;
-use App\Models\InventoryAction;
+use App\Models\WorkflowRequest;
+use App\Support\Uploads;
+use App\Workflow\RequestMessages;
+use App\Workflow\RequestPresenter;
+use App\Workflow\WorkflowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
     private const PER_PAGE = 10;
 
-    /** Uploaded item photos live here, under public/, so they are served directly. */
-    private const UPLOAD_DIR = 'uploads/items';
+    /**
+     * Every change to stock or items is raised as a request (config/workflows.json) and applied
+     * when its last step is approved; WorkflowService decides the route and who may act.
+     */
+    public function __construct(private WorkflowService $workflow) {}
 
     /**
      * Inventory list. The page itself is a shell; the scripts ask for the rows as JSON
@@ -30,7 +34,7 @@ class InventoryController extends Controller
             return view('inventory.inventory_view');
         }
 
-        $query = Inventory::query()->orderBy('name');
+        $query = Inventory::query()->withCount('openRequests')->orderBy('name');
 
         $category = strtolower((string) $request->query('category', 'all'));
         if (in_array($category, Inventory::CATEGORIES, true)) {
@@ -76,142 +80,185 @@ class InventoryController extends Controller
         return view('inventory.inventory_viewitem', ['itemId' => $inventory->id]);
     }
 
-    /** One item plus its stock history, newest first. Used by the edit form and the detail page. */
-    public function data(Inventory $inventory): JsonResponse
+    /** One item, its stock history (newest first), its forecast and its open requests. */
+    public function data(Request $request, Inventory $inventory): JsonResponse
     {
+        $presenter = app(RequestPresenter::class);
+
         return response()->json([
             'item' => $inventory,
             'history' => $inventory->actions()->latest()->limit(50)->get(),
+            'forecast' => $inventory->forecasts->map(fn ($row) => ['period' => $row->period, 'quantity' => $row->quantity]),
+            'usage' => $this->monthlyUsage($inventory),
+            'open_requests' => $inventory->openRequests()->with('requester')->latest('id')->get()
+                ->map(fn ($open) => $presenter->summary($open, $request->user())),
         ]);
     }
 
+    /** New item: raised as a request; the item appears once the request is approved. */
     public function store(InventoryRequest $request): JsonResponse
     {
         $data = $this->withoutFileFields($request->validated());
-
         if ($request->hasFile('image')) {
-            $data['image'] = $this->storeImage($request->file('image'));
+            $data['image'] = Uploads::store($request->file('image'));
         }
 
-        $item = DB::transaction(function () use ($data, $request) {
-            $item = Inventory::create($data);
-            $this->recordAction($item, 'added', $item->quantity, 'New item', $request);
+        $workflowRequest = $this->workflow->raise($request->user(), 'item_create', [
+            'station' => $data['station'],
+            'summary' => "New item: {$data['name']} ({$this->amount($data['quantity'], $data['unit'])})",
+            'value' => $data['quantity'] * ($data['unit_cost'] ?? 0),
+            'payload' => ['data' => $data],
+        ]);
 
-            return $item;
-        });
-
-        return response()->json([
-            'message' => "{$item->name} added to inventory.",
-            'item' => $item->fresh(),
-        ], 201);
+        return $this->respond($workflowRequest, $request, 201);
     }
 
+    /** Edit: only the fields that changed go into the request. Stock levels change through in / out / count. */
     public function update(InventoryRequest $request, Inventory $inventory): JsonResponse
     {
         $data = $this->withoutFileFields($request->validated());
-        $oldImage = $inventory->image;
-
+        unset($data['quantity']);
         if ($request->hasFile('image')) {
-            $data['image'] = $this->storeImage($request->file('image'));
+            $data['image'] = Uploads::store($request->file('image'));
         } elseif ($request->boolean('remove_image')) {
             $data['image'] = null;
         }
 
-        DB::transaction(function () use ($inventory, $data, $request) {
-            $oldQuantity = $inventory->quantity;
-            $inventory->update($data);
-
-            // Before: this wrote action_type "update", which the table does not allow, so every
-            // quantity change from the edit form failed. "adjusted" + the real difference instead.
-            $difference = round($inventory->quantity - $oldQuantity, 2);
-            if ($difference != 0) {
-                $this->recordAction($inventory, 'adjusted', $difference, 'Edited stock count', $request);
+        $changes = [];
+        foreach ($data as $field => $value) {
+            $before = $field === 'expiration_date' ? $inventory->expiration_date?->toDateString() : $inventory->getAttribute($field);
+            if ((string) $before !== (string) $value && ! (is_numeric($before) && is_numeric($value) && (float) $before === (float) $value)) {
+                $changes[$field] = ['from' => $before, 'to' => $value];
             }
-        });
-
-        if (array_key_exists('image', $data) && $oldImage && $oldImage !== $inventory->image) {
-            $this->deleteImage($oldImage);
+        }
+        if (! $changes) {
+            throw ValidationException::withMessages(['name' => 'Nothing was changed.']);
         }
 
-        return response()->json([
-            'message' => "{$inventory->name} updated.",
-            'item' => $inventory->fresh(),
-        ]);
+        // Worth of the change: a new unit cost re-values the stock on hand.
+        $value = isset($changes['unit_cost']) ? abs((float) $changes['unit_cost']['to'] - (float) $changes['unit_cost']['from']) * $inventory->quantity : 0;
+
+        $workflowRequest = $this->workflow->raise($request->user(), 'item_update', [
+            'station' => $data['station'] ?? $inventory->station,
+            'subject_type' => 'item',
+            'subject_id' => $inventory->id,
+            'summary' => "Edit {$inventory->name}: ".implode(', ', array_map(fn ($field) => str_replace('_', ' ', $field), array_keys($changes))),
+            'value' => $value,
+            'payload' => ['changes' => $changes],
+        ], $inventory);
+
+        return $this->respond($workflowRequest, $request);
     }
 
-    /** Quick stock movement from the + / − buttons: received a delivery, used some, wasted some. */
+    /** Stock in / out from the + / − buttons (received a delivery, used some, wasted some). */
     public function adjust(Request $request, Inventory $inventory): JsonResponse
     {
+        $this->workflow->authorizeRaise($request->user(), 'stock_in');
         $validated = $request->validate([
             'change' => ['required', 'numeric', 'not_in:0', 'min:-999999', 'max:999999'],
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
-
         $change = round((float) $validated['change'], 2);
-        if ($inventory->quantity + $change < 0) {
-            return response()->json([
-                'message' => "Only {$inventory->quantity} {$inventory->unit} in stock.",
-                'errors' => ['change' => ["Only {$inventory->quantity} {$inventory->unit} in stock."]],
-            ], 422);
+        $reason = $validated['reason'] ?? ($change > 0 ? 'Stock received' : 'Stock used');
+
+        $workflowRequest = $this->workflow->raise($request->user(), $change > 0 ? 'stock_in' : 'stock_out', [
+            'station' => $inventory->station,
+            'subject_type' => 'item',
+            'subject_id' => $inventory->id,
+            'summary' => sprintf('%s %s%s', $inventory->name, $change > 0 ? '+' : '−', $this->amount(abs($change), $inventory->unit)),
+            'value' => abs($change) * $inventory->unit_cost,
+            'payload' => ['change' => $change, 'reason' => $reason],
+        ], $inventory);
+
+        return $this->respond($workflowRequest, $request);
+    }
+
+    /** Stock count: what is really on the shelf. The difference is applied when approved. */
+    public function count(Request $request, Inventory $inventory): JsonResponse
+    {
+        $this->workflow->authorizeRaise($request->user(), 'stock_count');
+        $validated = $request->validate([
+            'counted' => ['required', 'numeric', 'min:0', 'max:999999'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+        $counted = round((float) $validated['counted'], 2);
+        if ($counted == $inventory->quantity) {
+            throw ValidationException::withMessages(['counted' => 'The count matches the stock already. Nothing to change.']);
         }
 
-        DB::transaction(function () use ($inventory, $change, $validated, $request) {
-            $inventory->update(['quantity' => $inventory->quantity + $change]);
-            $reason = $validated['reason'] ?? ($change > 0 ? 'Stock received' : 'Stock used');
-            $this->recordAction($inventory, 'adjusted', $change, $reason, $request);
-        });
+        $workflowRequest = $this->workflow->raise($request->user(), 'stock_count', [
+            'station' => $inventory->station,
+            'subject_type' => 'item',
+            'subject_id' => $inventory->id,
+            'summary' => "{$inventory->name} counted: {$this->amount($counted, $inventory->unit)} (was {$this->amount($inventory->quantity, '')})",
+            'value' => abs($counted - $inventory->quantity) * $inventory->unit_cost,
+            'payload' => ['counted' => $counted, 'before' => $inventory->quantity, 'reason' => $validated['reason'] ?? 'Stock count'],
+        ], $inventory);
 
-        return response()->json([
-            'message' => sprintf('%s: %s%s %s.', $inventory->name, $change > 0 ? '+' : '', $change, $inventory->unit),
-            'item' => $inventory->fresh(),
-        ]);
+        return $this->respond($workflowRequest, $request);
     }
 
-    /** Soft delete: the item disappears from the list but its history stays on the dashboard. */
+    /** Delete: a request; once approved the item is soft deleted (its history stays on the dashboard). */
     public function destroy(Request $request, Inventory $inventory): JsonResponse
     {
-        DB::transaction(function () use ($inventory, $request) {
-            $this->recordAction($inventory, 'removed', -$inventory->quantity, 'Item deleted', $request);
-            $inventory->delete();
-        });
+        $this->workflow->authorizeRaise($request->user(), 'item_delete');
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
 
-        return response()->json(['message' => "{$inventory->name} deleted."]);
+        $workflowRequest = $this->workflow->raise($request->user(), 'item_delete', [
+            'station' => $inventory->station,
+            'subject_type' => 'item',
+            'subject_id' => $inventory->id,
+            'summary' => "Delete {$inventory->name}",
+            'payload' => ['reason' => $validated['reason'] ?? 'Item deleted'],
+        ], $inventory);
+
+        return $this->respond($workflowRequest, $request);
     }
 
-    private function recordAction(Inventory $item, string $type, float $change, string $reason, Request $request): void
+    // ------------------------------------------------------------------
+
+    /** One answer for every request: what happened, the request, and the item as it is now. */
+    private function respond(WorkflowRequest $workflowRequest, Request $request, int $status = 200): JsonResponse
     {
-        InventoryAction::create([
-            'inventory_id' => $item->id,
-            'action_type' => $type,
-            'quantity_changed' => $change,
-            'reason_for_action' => $reason,
-            'performed_by' => $request->user()?->name,
-        ]);
+        $summary = app(RequestPresenter::class)->summary($workflowRequest, $request->user());
+        $item = $workflowRequest->subject_type === 'item' ? Inventory::withTrashed()->find($workflowRequest->subject_id) : null;
+
+        return response()->json([
+            'message' => RequestMessages::raised($summary),
+            'request' => $summary,
+            'item' => $item,
+        ], $status);
+    }
+
+    /** Usage (stock out) per month for the last 12 full months, for the chart on the item page. */
+    private function monthlyUsage(Inventory $inventory): array
+    {
+        $start = now()->startOfMonth()->subMonthsNoOverflow(12);
+        $totals = $inventory->actions()
+            ->where('action_type', 'adjusted')->where('quantity_changed', '<', 0)
+            ->where('created_at', '>=', $start)->where('created_at', '<', now()->startOfMonth())
+            ->get(['quantity_changed', 'created_at'])
+            ->groupBy(fn ($action) => $action->created_at->format('Y-m'))
+            ->map(fn ($group) => round(-$group->sum('quantity_changed'), 2));
+
+        return collect(range(12, 1))->map(function ($monthsAgo) use ($totals) {
+            $period = now()->startOfMonth()->subMonthsNoOverflow($monthsAgo)->format('Y-m');
+
+            return ['period' => $period, 'quantity' => $totals[$period] ?? 0];
+        })->all();
+    }
+
+    private function amount(float $quantity, string $unit): string
+    {
+        return trim(rtrim(rtrim(number_format($quantity, 2, '.', ''), '0'), '.').' '.$unit);
     }
 
     private function withoutFileFields(array $data): array
     {
         unset($data['image'], $data['remove_image']);
         $data['reorder_level'] ??= 0;
+        $data['unit_cost'] ??= 0;
 
         return $data;
-    }
-
-    private function storeImage(UploadedFile $file): string
-    {
-        File::ensureDirectoryExists(public_path(self::UPLOAD_DIR));
-        // Random name: time() alone clashed when two photos were saved in the same second.
-        $name = Str::random(20).'.'.$file->extension();
-        $file->move(public_path(self::UPLOAD_DIR), $name);
-
-        return self::UPLOAD_DIR.'/'.$name;
-    }
-
-    private function deleteImage(string $path): void
-    {
-        // Only ever delete inside the upload folder.
-        if (str_starts_with($path, self::UPLOAD_DIR.'/')) {
-            File::delete(public_path($path));
-        }
     }
 }

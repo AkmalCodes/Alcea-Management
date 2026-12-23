@@ -22,9 +22,11 @@ class Inventory extends Model
     protected $fillable = [
         'name',
         'category',
+        'station',
         'description',
         'quantity',
         'unit',
+        'unit_cost',
         'reorder_level',
         'storage_location',
         'expiration_date',
@@ -41,6 +43,7 @@ class Inventory extends Model
         return [
             'quantity' => 'float',
             'reorder_level' => 'float',
+            'unit_cost' => 'float',
             'expiration_date' => 'date:Y-m-d',
         ];
     }
@@ -48,6 +51,19 @@ class Inventory extends Model
     public function actions(): HasMany
     {
         return $this->hasMany(InventoryAction::class, 'inventory_id');
+    }
+
+    public function forecasts(): HasMany
+    {
+        return $this->hasMany(Forecast::class, 'inventory_id')->orderBy('period');
+    }
+
+    /** Requests about this item that are still waiting for someone. */
+    public function openRequests(): HasMany
+    {
+        return $this->hasMany(WorkflowRequest::class, 'subject_id')
+            ->where('subject_type', 'item')
+            ->whereIn('status', WorkflowRequest::OPEN);
     }
 
     /**

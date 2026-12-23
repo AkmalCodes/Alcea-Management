@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessController;
+use App\Http\Controllers\AssetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\RequestController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -28,7 +30,26 @@ Route::middleware('auth')->group(function () {
     Route::get('/inventory/{inventory}/data', [InventoryController::class, 'data'])->name('inventory.data');
     Route::patch('/inventory/{inventory}', [InventoryController::class, 'update'])->name('inventory.update');
     Route::post('/inventory/{inventory}/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');
+    Route::post('/inventory/{inventory}/count', [InventoryController::class, 'count'])->name('inventory.count');
     Route::delete('/inventory/{inventory}', [InventoryController::class, 'destroy'])->name('inventory.destroy');
+
+    // ================== Requests (approvals) ==================
+    Route::get('/requests', [RequestController::class, 'index'])->name('requests.index');
+    Route::get('/requests/list', [RequestController::class, 'list'])->name('requests.list');
+    Route::get('/requests/counts', [RequestController::class, 'countsJson'])->name('requests.counts');
+    Route::get('/requests/{workflowRequest}', [RequestController::class, 'show'])->name('requests.show');
+    Route::get('/requests/{workflowRequest}/data', [RequestController::class, 'data'])->name('requests.data');
+    Route::post('/requests/{workflowRequest}/act', [RequestController::class, 'act'])->name('requests.act');
+    Route::post('/requests/{workflowRequest}/cancel', [RequestController::class, 'cancel'])->name('requests.cancel');
+    Route::post('/requests/{workflowRequest}/resubmit', [RequestController::class, 'resubmit'])->name('requests.resubmit');
+
+    // ================== Assets ==================
+    Route::get('/assets', [AssetController::class, 'index'])->name('assets.index');
+    Route::post('/assets', [AssetController::class, 'store'])->name('assets.store');
+    Route::get('/assets/{asset}', [AssetController::class, 'show'])->name('assets.show');
+    Route::get('/assets/{asset}/data', [AssetController::class, 'data'])->name('assets.data');
+    Route::post('/assets/{asset}/damage', [AssetController::class, 'damage'])->name('assets.damage');
+    Route::post('/assets/{asset}/dispose', [AssetController::class, 'dispose'])->name('assets.dispose');
 
     // ================== Team & roles (Employer: roles.manage) ==================
     Route::middleware('can:roles.manage')->prefix('admin')->name('admin.')->group(function () {

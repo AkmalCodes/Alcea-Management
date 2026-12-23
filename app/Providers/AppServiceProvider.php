@@ -35,12 +35,20 @@ class AppServiceProvider extends ServiceProvider
                     'inventory' => '/inventory/',
                     'item' => '/inventory/item/?id={id}',
                     'access' => '/admin/access/',
+                    'requests' => '/requests/',
+                    'request' => '/requests/view/?id={id}',
+                    'assets' => '/assets/',
+                    'asset' => '/assets/view/?id={id}',
                 ] : [
                     'home' => url('/'),
                     'dashboard' => url('/dashboard'),
                     'inventory' => url('/inventory'),
                     'item' => url('/inventory').'/{id}',
                     'access' => url('/admin/access'),
+                    'requests' => url('/requests'),
+                    'request' => url('/requests').'/{id}',
+                    'assets' => url('/assets'),
+                    'asset' => url('/assets').'/{id}',
                 ],
             ]);
         });

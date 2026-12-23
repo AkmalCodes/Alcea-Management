@@ -91,6 +91,7 @@ window.Alcea = window.Alcea || {};
             return request('POST', `/inventory/${encodeURIComponent(id)}`, formData);
         },
         adjustStock: (id, change, reason) => request('POST', `/inventory/${encodeURIComponent(id)}/adjust`, { change, reason }),
+        countStock: (id, counted, reason) => request('POST', `/inventory/${encodeURIComponent(id)}/count`, { counted, reason }),
         deleteItem: (id) => request('DELETE', `/inventory/${encodeURIComponent(id)}`),
 
         dashboard: (activityPage = 1) => request('GET', `/dashboard/data${toQuery({ page: activityPage })}`),
@@ -102,6 +103,21 @@ window.Alcea = window.Alcea || {};
         deleteRole: (id) => request('DELETE', `/admin/roles/${encodeURIComponent(id)}`),
         updateMember: (id, fields) => request('PATCH', `/admin/users/${encodeURIComponent(id)}`, fields),
         saveSettings: (fields) => request('PATCH', '/admin/settings', fields),
+
+        // Requests (approvals). act() takes FormData when a photo is attached (disposal proof).
+        listRequests: (filters = {}) => request('GET', `/requests/list${toQuery(filters)}`),
+        requestCounts: () => request('GET', '/requests/counts'),
+        getRequest: (id) => request('GET', `/requests/${encodeURIComponent(id)}/data`),
+        actOnRequest: (id, fields) => request('POST', `/requests/${encodeURIComponent(id)}/act`, fields),
+        cancelRequest: (id, remark) => request('POST', `/requests/${encodeURIComponent(id)}/cancel`, { remark }),
+        resubmitRequest: (id, fields) => request('POST', `/requests/${encodeURIComponent(id)}/resubmit`, fields),
+
+        // Assets
+        listAssets: (filters = {}) => request('GET', `/assets${toQuery(filters)}`),
+        getAsset: (id) => request('GET', `/assets/${encodeURIComponent(id)}/data`),
+        registerAsset: (fields) => request('POST', '/assets', fields),
+        reportDamage: (id, reason) => request('POST', `/assets/${encodeURIComponent(id)}/damage`, { reason }),
+        raiseDisposal: (id, fields) => request('POST', `/assets/${encodeURIComponent(id)}/dispose`, fields),
     };
 
     Alcea.ApiError = ApiError;

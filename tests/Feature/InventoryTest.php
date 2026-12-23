@@ -21,7 +21,9 @@ class InventoryTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolesTableSeeder::class);
-        $this->user = User::factory()->create(['name' => 'Daniel']);
+        // The owner: their own requests are applied at once, so these tests see the change straight away.
+        // The request steps themselves are tested in WorkflowTest.
+        $this->user = User::factory()->role('employer')->create(['name' => 'Daniel']);
         $this->actingAs($this->user);
     }
 
@@ -49,6 +51,7 @@ class InventoryTest extends TestCase
         return array_merge([
             'name' => 'Oat Milk',
             'category' => 'wet',
+            'station' => 'bar',
             'quantity' => 6,
             'unit' => 'liters',
         ], $overrides);
@@ -110,7 +113,7 @@ class InventoryTest extends TestCase
     {
         $this->postJson('/inventory', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name', 'category', 'quantity', 'unit']);
+            ->assertJsonValidationErrors(['name', 'category', 'station', 'quantity', 'unit']);
 
         $this->postJson('/inventory', $this->validFields(['category' => 'spicy', 'quantity' => -1]))
             ->assertJsonValidationErrors(['category', 'quantity']);
@@ -153,14 +156,19 @@ class InventoryTest extends TestCase
 
     // ---------- edit ----------
 
-    public function test_edit_quantity_logs_the_difference(): void
+    public function test_stock_count_logs_the_difference_and_edit_ignores_quantity(): void
     {
-        // Before: this logged action_type "update", which the table refuses, so it always failed.
+        // Before: the edit form logged action_type "update", which the table refuses. Now an edit never
+        // changes the stock level; a stock count does, and logs the real difference.
         $item = $this->item(['quantity' => 10]);
 
-        $this->patchJson("/inventory/{$item->id}", $this->validFields(['name' => 'Fresh Milk', 'quantity' => 7.5]))
+        $this->patchJson("/inventory/{$item->id}", $this->validFields(['name' => 'Fresh Milk', 'quantity' => 99]))
+            ->assertOk()->assertJsonPath('item.quantity', 10);
+        $this->postJson("/inventory/{$item->id}/count", ['counted' => 10])->assertJsonValidationErrors('counted');
+        $this->postJson("/inventory/{$item->id}/count", ['counted' => 7.5])
             ->assertOk()
-            ->assertJsonPath('item.quantity', 7.5);
+            ->assertJsonPath('item.quantity', 7.5)
+            ->assertJsonPath('request.status', 'approved');
 
         $this->assertDatabaseHas('inventory_actions', [
             'inventory_id' => $item->id,
@@ -212,8 +220,10 @@ class InventoryTest extends TestCase
         $this->postJson("/inventory/{$item->id}/adjust", ['change' => -3.25])
             ->assertOk()->assertJsonPath('item.quantity', 11.75);
 
-        $this->assertDatabaseHas('inventory_actions', ['quantity_changed' => 5, 'reason_for_action' => 'Delivery']);
-        $this->assertDatabaseHas('inventory_actions', ['quantity_changed' => -3.25, 'reason_for_action' => 'Stock used']);
+        // The history line carries the request number (PREFIX/0001/YY).
+        $year = now()->format('y');
+        $this->assertDatabaseHas('inventory_actions', ['quantity_changed' => 5, 'reason_for_action' => "Delivery · SIN/0001/$year"]);
+        $this->assertDatabaseHas('inventory_actions', ['quantity_changed' => -3.25, 'reason_for_action' => "Stock used · SOUT/0001/$year"]);
     }
 
     public function test_stock_cannot_go_below_zero_or_change_by_zero(): void

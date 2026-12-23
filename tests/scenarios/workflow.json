@@ -1,0 +1,90 @@
+{
+    "_about": "Run by tests/Feature/WorkflowScenariosTest.php (PHP) and tests/js/workflow-core.test.js (node --test). Users get their permissions from config/workflows.json -> roles. 'chain' lists the step someone must act on, after raising and after each approval; null = the change is applied.",
+    "limit": 100,
+    "users": {
+        "owner": { "id": 1, "role": "employer", "station": null },
+        "barManager": { "id": 2, "role": "manager", "station": "bar" },
+        "kitchenManager": { "id": 3, "role": "manager", "station": "kitchen" },
+        "barista": { "id": 4, "role": "employee", "station": "bar" },
+        "chef": { "id": 5, "role": "employee", "station": "kitchen" },
+        "inspector": { "id": 6, "role": "inspector", "station": null }
+    },
+    "cases": [
+        {
+            "name": "Small stock in by a barista: bar manager verifies, ends there",
+            "process": "stock_in", "requester": "barista", "station": "bar", "value": 40,
+            "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "canAct": { "barManager": true, "kitchenManager": false, "owner": true, "barista": false, "inspector": false }
+        },
+        {
+            "name": "Big stock out by a barista: bar manager verifies, owner approves",
+            "process": "stock_out", "requester": "barista", "station": "bar", "value": 250,
+            "route": ["verify", "approve"], "auto": [], "chain": ["verify", "approve", null],
+            "canAct": { "barManager": true, "chef": false }
+        },
+        {
+            "name": "Value exactly at the limit stays with the manager",
+            "process": "stock_out", "requester": "chef", "station": "kitchen", "value": 100,
+            "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "canAct": { "kitchenManager": true, "barManager": false }
+        },
+        {
+            "name": "Bar manager's own small request is done at once (own authority)",
+            "process": "stock_in", "requester": "barManager", "station": "bar", "value": 20,
+            "route": ["verify"], "auto": ["verify"], "chain": [null]
+        },
+        {
+            "name": "Bar manager's big request skips verify, waits for the owner",
+            "process": "stock_in", "requester": "barManager", "station": "bar", "value": 500,
+            "route": ["verify", "approve"], "auto": ["verify"], "chain": ["approve", null],
+            "canAct": { "owner": true, "barManager": false, "kitchenManager": false }
+        },
+        {
+            "name": "Bar manager working on a kitchen item still needs the kitchen manager",
+            "process": "stock_out", "requester": "barManager", "station": "kitchen", "value": 30,
+            "route": ["verify"], "auto": [], "chain": ["verify", null],
+            "canAct": { "kitchenManager": true, "barManager": false }
+        },
+        {
+            "name": "Owner's own big request is applied at once",
+            "process": "stock_out", "requester": "owner", "station": "bar", "value": 900,
+            "route": ["verify", "approve"], "auto": ["verify", "approve"], "chain": [null]
+        },
+        {
+            "name": "New item always goes to the owner after the manager",
+            "process": "item_create", "requester": "chef", "station": "kitchen", "value": 0,
+            "route": ["verify", "approve"], "auto": [], "chain": ["verify", "approve", null],
+            "canAct": { "kitchenManager": true, "barista": false }
+        },
+        {
+            "name": "Delete raised by a manager waits for the owner",
+            "process": "item_delete", "requester": "kitchenManager", "station": "kitchen", "value": 0,
+            "route": ["verify", "approve"], "auto": ["verify"], "chain": ["approve", null],
+            "canAct": { "owner": true, "kitchenManager": false }
+        },
+        {
+            "name": "Damage report: the station manager assesses, even their own report",
+            "process": "asset_damage", "requester": "barManager", "station": "bar", "value": 0,
+            "route": ["assess"], "auto": [], "chain": ["assess", null],
+            "canAct": { "barManager": true, "barista": false, "kitchenManager": false, "owner": true }
+        },
+        {
+            "name": "Disposal by a manager: inspector, owner, then the manager completes",
+            "process": "asset_disposal", "requester": "kitchenManager", "station": "kitchen", "value": 1200,
+            "route": ["inspect", "approve", "complete"], "auto": [], "chain": ["inspect", "approve", "complete", null],
+            "canAct": { "inspector": true, "kitchenManager": false, "owner": true, "barManager": false }
+        },
+        {
+            "name": "Disposal by the owner: still inspected by someone else, approval then automatic",
+            "process": "asset_disposal", "requester": "owner", "station": "bar", "value": 800,
+            "route": ["inspect", "approve", "complete"], "auto": [], "chain": ["inspect", "complete", null],
+            "canAct": { "owner": false, "inspector": true }
+        },
+        {
+            "name": "Asset registration by a manager waits for the owner",
+            "process": "asset_register", "requester": "barManager", "station": "bar", "value": 3000,
+            "route": ["approve"], "auto": [], "chain": ["approve", null],
+            "canAct": { "owner": true, "barManager": false, "inspector": false }
+        }
+    ]
+}

@@ -105,6 +105,34 @@ document.addEventListener('alcea:ready', () => {
         }, 'movements');
     }
 
+    function requestItem(request) {
+        return `<li><a class="request-row grow" href="${ui.link('request', request.id)}">
+            <div class="d-flex flex-wrap gap-2 align-items-center"><span class="ref-no">${ui.esc(request.ref_no)}</span><span class="tag">${ui.esc(request.process_label)}</span>${ui.statusChip(request.status)}</div>
+            <div class="truncate">${ui.esc(request.summary)}</div>
+            <span class="item-sub">${ui.esc(request.requester.name)} · ${ui.esc(ui.timeAgo(request.created_at))}${request.status === 'pending' ? ` · ${ui.esc(request.current_step_label)}` : ''}</span>
+        </a></li>`;
+    }
+
+    function renderTasks(tasks, mine) {
+        byId('tasks-count').textContent = tasks.total;
+        const parts = [];
+        parts.push(tasks.items.length ? `<ul class="plain-list">${tasks.items.map(requestItem).join('')}</ul>` : ui.emptyState('Nothing is waiting for you.'));
+        if (mine.length) parts.push(`<div class="item-sub small mt-3 mb-1">Your latest requests</div><ul class="plain-list">${mine.map(requestItem).join('')}</ul>`);
+        byId('tasks-list').innerHTML = parts.join('');
+    }
+
+    function renderForecast(rows) {
+        byId('forecast-list').innerHTML = rows.length ? `<ul class="plain-list forecast-list">${rows.map((row) => `
+            <li>
+                ${ui.thumb(row)}
+                <div class="grow">
+                    <a class="item-name text-reset text-decoration-none d-block truncate" href="${ui.esc(ui.itemLink(row.id))}">${ui.esc(row.name)}</a>
+                    <span class="item-sub">About ${ui.esc(ui.qty(row.forecast))} ${ui.esc(row.unit)} this month · ${ui.esc(ui.qty(row.quantity))} in stock</span>
+                </div>
+                ${row.days_left === null ? '' : `<span class="tag ${row.reorder ? 'danger' : ''}">${row.reorder ? 'Reorder: ' : ''}${row.days_left} day${row.days_left === 1 ? '' : 's'} left</span>`}
+            </li>`).join('')}</ul>` : ui.emptyState('No forecast yet. It is made from at least 6 months of usage.');
+    }
+
     async function load() {
         try {
             const data = await api.dashboard(activityPage);
@@ -114,6 +142,8 @@ document.addEventListener('alcea:ready', () => {
             renderLowStock(data.low_stock);
             renderExpiring(data.expiring);
             renderActivity(data.activity);
+            renderTasks(data.tasks, data.my_requests);
+            renderForecast(data.forecast);
         } catch (error) {
             ui.toast(error.message, 'error');
         }

@@ -22,3 +22,7 @@ yarn-error.log
 /public/uploads
 /build
 /database/database.sqlite
+
+# Python (forecasting/)
+__pycache__/
+.pytest_cache/

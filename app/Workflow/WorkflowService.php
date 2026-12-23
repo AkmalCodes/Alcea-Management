@@ -1,0 +1,230 @@
+<?php
+
+namespace App\Workflow;
+
+use App\Models\Setting;
+use App\Models\User;
+use App\Models\WorkflowAction;
+use App\Models\WorkflowRequest;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Raises requests and moves them through their steps:
+ *   raise -> (automatic steps) -> step 1 -> step 2 ... -> applied
+ * with approve / return / reject on each step, cancel and resubmit for the requester.
+ * Who may act and which steps are automatic is decided by Rules (shared with the demo).
+ */
+class WorkflowService
+{
+    public function __construct(private Effects $effects) {}
+
+    /**
+     * @param  array{station: ?string, subject_type?: ?string, subject_id?: ?int, summary: string, value?: float, payload: array}  $data
+     */
+    public function raise(User $user, string $process, array $data, ?object $subject = null): WorkflowRequest
+    {
+        $config = config("workflows.processes.$process");
+        $this->authorizeRaise($user, $process);
+        $this->effects->check($process, $data['payload'], $subject);
+
+        return DB::transaction(function () use ($user, $process, $config, $data) {
+            $value = round((float) ($data['value'] ?? 0), 2);
+            $request = WorkflowRequest::create([
+                'ref_no' => $this->nextReference($config['prefix']),
+                'process' => $process,
+                'status' => WorkflowRequest::PENDING,
+                'station' => $data['station'],
+                'subject_type' => $data['subject_type'] ?? null,
+                'subject_id' => $data['subject_id'] ?? null,
+                'summary' => $data['summary'],
+                'value' => $value,
+                'payload' => $data['payload'],
+                'route' => array_column(Rules::route($config, $value, Setting::approvalLimit()), 'code'),
+                'requested_by' => $user->id,
+            ]);
+            $this->log($request, null, 'raised', $user, $data['payload']['reason'] ?? null);
+            $this->effects->onRaise($request);
+            $this->advance($request, 0);
+
+            return $request->fresh();
+        });
+    }
+
+    /** Called first by the controllers, so a role without the permission gets 403 before any form checks. */
+    public function authorizeRaise(User $user, string $process): void
+    {
+        $config = config("workflows.processes.$process");
+        if (! $user->hasPermission($config['raise'])) {
+            throw new AuthorizationException("Your role cannot raise \"{$config['label']}\" requests.");
+        }
+    }
+
+    /** approve / return / reject the current step. */
+    public function act(WorkflowRequest $request, User $user, string $decision, ?string $remark, array $fields = [], ?UploadedFile $photo = null): WorkflowRequest
+    {
+        if ($request->status !== WorkflowRequest::PENDING) {
+            throw ValidationException::withMessages(['request' => 'This request is not waiting for anyone.']);
+        }
+        $step = $request->currentStepConfig();
+        if (! Rules::canAct($step, $this->asRuleUser($user), $this->asRuleUser($request->requester), $request->station)) {
+            throw new AuthorizationException('You cannot act on this step.');
+        }
+        if (in_array($decision, ['reject', 'return'], true) && blank($remark)) {
+            throw ValidationException::withMessages(['remark' => $decision === 'reject' ? 'Say why you reject it.' : 'Say what needs changing.']);
+        }
+
+        return DB::transaction(function () use ($request, $user, $decision, $remark, $fields, $photo, $step) {
+            if ($decision === 'approve') {
+                $clean = $this->effects->stepFields($request, $step['code'], $fields, $remark, $photo);
+                $this->log($request, $step['code'], 'approved', $user, $remark, $clean ?: null);
+                $this->advance($request, array_search($step['code'], $request->route, true) + 1);
+            } elseif ($decision === 'return') {
+                $this->log($request, $step['code'], 'returned', $user, $remark);
+                $request->update(['status' => WorkflowRequest::RETURNED, 'current_step' => null]);
+            } else {
+                $this->log($request, $step['code'], 'rejected', $user, $remark);
+                $this->close($request, WorkflowRequest::REJECTED);
+            }
+
+            return $request->fresh();
+        });
+    }
+
+    public function cancel(WorkflowRequest $request, User $user, ?string $remark = null): WorkflowRequest
+    {
+        $this->requireRequester($request, $user);
+        if (! $request->isOpen()) {
+            throw ValidationException::withMessages(['request' => 'Only an open request can be cancelled.']);
+        }
+
+        return DB::transaction(function () use ($request, $user, $remark) {
+            $this->log($request, null, 'cancelled', $user, $remark);
+            $this->close($request, WorkflowRequest::CANCELLED);
+
+            return $request->fresh();
+        });
+    }
+
+    /** A returned request goes round again, from the first step (with an optional new amount for stock requests). */
+    public function resubmit(WorkflowRequest $request, User $user, ?string $remark, array $revised = []): WorkflowRequest
+    {
+        $this->requireRequester($request, $user);
+        if ($request->status !== WorkflowRequest::RETURNED) {
+            throw ValidationException::withMessages(['request' => 'Only a returned request can be resubmitted.']);
+        }
+
+        return DB::transaction(function () use ($request, $user, $remark, $revised) {
+            if ($revised) {
+                $request->fill($revised);
+                $this->effects->check($request->process, $request->payload, $this->subjectOf($request));
+            }
+            $request->fill([
+                'status' => WorkflowRequest::PENDING,
+                'route' => array_column(Rules::route($request->processConfig(), $request->value, Setting::approvalLimit()), 'code'),
+            ])->save();
+            $this->log($request, null, 'resubmitted', $user, $remark);
+            $this->advance($request, 0);
+
+            return $request->fresh();
+        });
+    }
+
+    /** Users who may act on the request's current step (for "waiting for ..." and the task list). */
+    public function actors(WorkflowRequest $request, iterable $users): array
+    {
+        $step = $request->status === WorkflowRequest::PENDING ? $request->currentStepConfig() : null;
+        $requester = $this->asRuleUser($request->requester);
+
+        return collect($users)->filter(fn (User $user) => Rules::canAct($step, $this->asRuleUser($user), $requester, $request->station))->values()->all();
+    }
+
+    public function canAct(WorkflowRequest $request, User $user): bool
+    {
+        return $request->status === WorkflowRequest::PENDING
+            && Rules::canAct($request->currentStepConfig(), $this->asRuleUser($user), $this->asRuleUser($request->requester), $request->station);
+    }
+
+    public function asRuleUser(User $user): array
+    {
+        return ['id' => $user->id, 'permissions' => $user->permissionCodes(), 'station' => $user->station];
+    }
+
+    // ------------------------------------------------------------------
+
+    /** Log automatic steps, then stop at the first step someone must act on, or apply the change. */
+    private function advance(WorkflowRequest $request, int $fromIndex): void
+    {
+        $steps = $request->steps();
+        $result = Rules::nextPending($steps, $fromIndex, $this->asRuleUser($request->requester), $request->station);
+
+        foreach ($result['auto'] as $auto) {
+            WorkflowAction::create([
+                'workflow_request_id' => $request->id,
+                'step' => $auto['code'],
+                'decision' => 'auto',
+                'user_name' => $request->requester->name,
+                'role_name' => $request->requester->role?->role_name,
+                'remark' => $auto['reason'],
+            ]);
+        }
+
+        if ($result['pending'] === -1) {
+            $this->effects->apply($request);
+            $request->update(['status' => WorkflowRequest::APPROVED, 'current_step' => null, 'decided_at' => now()]);
+            WorkflowAction::create(['workflow_request_id' => $request->id, 'decision' => 'applied', 'remark' => 'Change applied']);
+        } else {
+            $request->update(['status' => WorkflowRequest::PENDING, 'current_step' => $steps[$result['pending']]['code']]);
+        }
+    }
+
+    private function close(WorkflowRequest $request, string $status): void
+    {
+        $request->update(['status' => $status, 'current_step' => null, 'decided_at' => now()]);
+        $this->effects->onClose($request);
+    }
+
+    /** PREFIX/0001/YY: one counter per prefix and year, taken under a lock so two requests never share a number. */
+    private function nextReference(string $prefix): string
+    {
+        $year = (int) now()->format('y');
+        DB::table('reference_counters')->insertOrIgnore(['prefix' => $prefix, 'year' => $year, 'last_number' => 0]);
+        $counter = DB::table('reference_counters')->where(['prefix' => $prefix, 'year' => $year])->lockForUpdate()->first();
+        $number = $counter->last_number + 1;
+        DB::table('reference_counters')->where(['prefix' => $prefix, 'year' => $year])->update(['last_number' => $number]);
+
+        return sprintf('%s/%04d/%02d', $prefix, $number, $year);
+    }
+
+    private function log(WorkflowRequest $request, ?string $step, string $decision, User $user, ?string $remark, ?array $fields = null): void
+    {
+        WorkflowAction::create([
+            'workflow_request_id' => $request->id,
+            'step' => $step,
+            'decision' => $decision,
+            'user_id' => $user->id,
+            'user_name' => $user->name,
+            'role_name' => $user->role?->role_name,
+            'remark' => $remark ?: null,
+            'fields' => $fields,
+        ]);
+    }
+
+    private function requireRequester(WorkflowRequest $request, User $user): void
+    {
+        if ($request->requested_by !== $user->id) {
+            throw new AuthorizationException('Only the person who raised this request can do that.');
+        }
+    }
+
+    private function subjectOf(WorkflowRequest $request): ?object
+    {
+        return match ($request->subject_type) {
+            'item' => \App\Models\Inventory::find($request->subject_id),
+            'asset' => \App\Models\Asset::find($request->subject_id),
+            default => null,
+        };
+    }
+}

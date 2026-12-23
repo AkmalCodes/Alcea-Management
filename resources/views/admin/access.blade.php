@@ -55,9 +55,7 @@
     <form class="sheet" id="role-form" novalidate>
         <div class="sheet-head">
             <h2 id="role-sheet-title">New role</h2>
-            <button type="button" class="icon-btn" data-close aria-label="Close">
-                <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708"/></svg>
-            </button>
+            <button type="button" class="btn-close" data-close aria-label="Close"></button>
         </div>
         <div class="sheet-body">
             <div class="field-group">

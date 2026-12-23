@@ -65,6 +65,8 @@ class DashboardAndDemoTest extends TestCase
         $this->artisan('demo:build', ['--out' => 'build/test-demo', '--cname' => 'alcea.example.test'])->assertSuccessful();
 
         foreach (['index.html', 'dashboard/index.html', 'inventory/index.html', 'inventory/item/index.html', '404.html',
+            'requests/index.html', 'requests/view/index.html', 'assets/index.html', 'assets/view/index.html',
+            'js/core/workflow-core.js', 'js/demo-workflow.js', 'js/requests.js', 'js/assets.js',
             'css/alcea.css', 'js/app.js', 'js/demo-store.js', 'js/demo-data.js', 'img/logo.svg', 'CNAME', '.nojekyll'] as $file) {
             $this->assertFileExists("$out/$file");
         }
@@ -72,7 +74,11 @@ class DashboardAndDemoTest extends TestCase
         $home = File::get("$out/index.html");
         $this->assertStringContainsString('"demo":true', $home);
         $this->assertStringNotContainsString('csrf-token', $home);
-        $this->assertStringContainsString('Arabica Beans', File::get("$out/js/demo-data.js"));
+        $data = File::get("$out/js/demo-data.js");
+        $this->assertStringContainsString('Arabica Beans', $data);
+        $this->assertStringContainsString('Espresso Machine', $data);       // assets
+        $this->assertStringContainsString('Used in service (month total)', $data); // 18 months of usage
+        $this->assertStringContainsString('"forecast": {}', $data);       // no --forecast: none
         $this->assertSame("alcea.example.test\n", File::get("$out/CNAME"));
 
         File::deleteDirectory($out);

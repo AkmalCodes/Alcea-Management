@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Asset;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -25,6 +26,12 @@ class DatabaseSeeder extends Seeder
                 'role_id' => Role::where('slug', $member['role'])->value('id'),
                 'station' => $member['station'],
             ])->save();
+        }
+
+        foreach (require __DIR__.'/data/assets.php' as $row) {
+            $months = $row['bought_months_ago'];
+            unset($row['bought_months_ago']);
+            Asset::updateOrCreate(['tag' => $row['tag']], [...$row, 'purchase_date' => now()->subMonthsNoOverflow($months)->toDateString()]);
         }
     }
 }

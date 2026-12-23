@@ -50,6 +50,8 @@ document.addEventListener('alcea:ready', () => {
     }
 
     function actionButtons(item) {
+        // Roles without "stock.request" (e.g. the inspector) only look.
+        if (!ui.can('stock.request')) return '';
         const name = ui.esc(item.name);
         return `
             <div class="row-actions">

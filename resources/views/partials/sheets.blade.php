@@ -107,7 +107,22 @@
                     </div>
                 </div>
                 <div class="col-md-6">
-                    <div class="field-group"><label for="item-quantity">Quantity *</label><input class="form-control" id="item-quantity" name="quantity" type="number" min="0" step="0.01" inputmode="decimal" required></div>
+                    <div class="field-group">
+                        <label for="item-station">Station *</label>
+                        <select class="form-select" id="item-station" name="station" required>
+                            <option value="bar">Bar</option>
+                            <option value="kitchen">Kitchen</option>
+                            <option value="store">Store</option>
+                        </select>
+                        <div class="form-hint">That station's manager verifies its requests.</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="field-group">
+                        <label for="item-quantity">Quantity *</label>
+                        <input class="form-control" id="item-quantity" name="quantity" type="number" min="0" step="0.01" inputmode="decimal" required>
+                        <div class="form-hint d-none" id="item-quantity-hint">Change stock with Stock in, Stock out or Count.</div>
+                    </div>
                 </div>
                 <div class="col-md-6">
                     <div class="field-group"><label for="item-unit">Unit *</label><input class="form-control" id="item-unit" name="unit" list="unit-options" maxlength="50" placeholder="kg, liters, pcs…" required></div>
@@ -115,6 +130,13 @@
                         <option value="kg"><option value="g"><option value="liters"><option value="ml">
                         <option value="pcs"><option value="bottles"><option value="packs"><option value="boxes">
                     </datalist>
+                </div>
+                <div class="col-md-6">
+                    <div class="field-group">
+                        <label for="item-unit-cost">Cost per unit (RM)</label>
+                        <input class="form-control" id="item-unit-cost" name="unit_cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                        <div class="form-hint">Sets the value of stock changes, compared with the approval limit.</div>
+                    </div>
                 </div>
                 <div class="col-md-6">
                     <div class="field-group"><label for="item-reorder">Reorder level</label><input class="form-control" id="item-reorder" name="reorder_level" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Alert at or below"></div>
@@ -138,7 +160,7 @@
 
             <div class="d-flex justify-content-end gap-2 mt-3">
                 <button type="button" class="btn-alcea-outline" data-close>Cancel</button>
-                <button type="submit" class="btn-alcea">Add item</button>
+                <button type="submit" class="btn-alcea">Send for approval</button>
             </div>
         </form>
     </div>
@@ -159,8 +181,9 @@
             <div class="segmented mb-3" role="group" aria-label="Direction">
                 <button type="button" data-direction="1">+ Stock in</button>
                 <button type="button" data-direction="-1" class="out">− Stock out</button>
+                <button type="button" data-direction="0">Count</button>
             </div>
-            <label class="form-label small" for="adjust-amount">Amount (<span data-unit></span>)</label>
+            <label class="form-label small" for="adjust-amount"><span id="adjust-amount-label">Amount</span> (<span data-unit></span>)</label>
             <div class="step-input mb-2">
                 <input class="form-control" id="adjust-amount" name="amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" required>
             </div>
@@ -174,7 +197,9 @@
             <label class="form-label small" for="adjust-reason">Reason</label>
             <input class="form-control mb-3" id="adjust-reason" name="reason" list="adjust-reasons" maxlength="255" placeholder="Optional, e.g. Delivery received">
             <datalist id="adjust-reasons"></datalist>
-            <button type="submit" class="btn-alcea w-100">Save</button>
+            <p class="form-hint mb-2" id="adjust-count-note" aria-live="polite"></p>
+            <p class="form-hint mb-2">Sent as a request. It is applied at once if your role may approve it.</p>
+            <button type="submit" class="btn-alcea w-100">Send</button>
         </form>
     </div>
 </div>

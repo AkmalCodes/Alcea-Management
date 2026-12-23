@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Inventory;
+use App\Support\Permissions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -13,7 +14,8 @@ class InventoryRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        // Adding or editing an item is a request: the role needs "stock.request".
+        return (bool) $this->user()?->hasPermission('stock.request');
     }
 
     protected function prepareForValidation(): void
@@ -29,9 +31,13 @@ class InventoryRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'category' => ['required', Rule::in(Inventory::CATEGORIES)],
+            // The station decides whose manager verifies this item's requests.
+            'station' => ['required', Rule::in(array_keys(Permissions::stations()))],
             'description' => ['nullable', 'string', 'max:1000'],
-            'quantity' => ['required', 'numeric', 'min:0', 'max:999999'],
+            // Only for a new item: an existing item's stock changes through stock in / out / count.
+            'quantity' => [Rule::requiredIf($this->route('inventory') === null), 'nullable', 'numeric', 'min:0', 'max:999999'],
             'unit' => ['required', 'string', 'max:50'],
+            'unit_cost' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'reorder_level' => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'storage_location' => ['nullable', 'string', 'max:255'],
             'expiration_date' => ['nullable', 'date'],

@@ -13,7 +13,8 @@ window.Alcea = window.Alcea || {};
     'use strict';
 
     // v2: roles, team and settings were added; an old v1 copy is simply ignored.
-    const STORE_KEY = 'alcea-demo-v2';
+    // v3: requests, assets and forecasts were added; an older copy is simply ignored.
+    const STORE_KEY = 'alcea-demo-v3';
     const SESSION_KEY = 'alcea-demo-session';
     const CATEGORIES = ['dry', 'frozen', 'wet'];
     const PER_PAGE = 10;
@@ -46,7 +47,8 @@ window.Alcea = window.Alcea || {};
         const now = Date.now();
         const state = {
             items: [], actions: [], roles: [], users: [], settings: { approval_limit: data.approval_limit ?? 100 },
-            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1,
+            requests: [], assets: [], counters: {},
+            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1, nextRequestId: 1, nextAssetId: 1,
         };
 
         // Roles and the sample team come from config/workflows.json and database/seeders/data/team.php.
@@ -72,17 +74,30 @@ window.Alcea = window.Alcea || {};
             });
         });
 
+        // 18 months of monthly usage (for the forecast) + the last week of movements, as in InventoryTableSeeder.
+        const allActions = [...(data.history || []), ...data.actions];
+        const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+        const monthsBack = (months, plusDays, minutes) => {
+            const date = new Date(monthStart);
+            date.setMonth(date.getMonth() - months);
+            date.setDate(date.getDate() + plusDays);
+            date.setMinutes(minutes);
+            return date.toISOString();
+        };
+
         data.items.forEach((row) => {
-            const movements = data.actions.filter((action) => action.item === row.name);
+            const movements = allActions.filter((action) => action.item === row.name);
             const netChange = movements.reduce((sum, action) => sum + action.change, 0);
-            const openedAt = new Date(now - 9 * day).toISOString();
+            const openedAt = monthsBack(19, 0, 0);
             const item = {
                 id: state.nextItemId++,
                 name: row.name,
                 category: row.category,
+                station: row.station || 'store',
                 description: row.description,
                 quantity: row.quantity,
                 unit: row.unit,
+                unit_cost: row.unit_cost || 0,
                 reorder_level: row.reorder_level,
                 storage_location: row.storage_location,
                 expiration_date: row.expires_in_days === null ? null : dateOnly(new Date(now + row.expires_in_days * day)),
@@ -92,17 +107,27 @@ window.Alcea = window.Alcea || {};
                 created_at: openedAt,
                 updated_at: openedAt,
                 deleted_at: null,
+                // ARIMA forecast from demo:build: this month first, then the next months.
+                forecast: (data.forecast || {})[row.name] || [],
             };
             state.items.push(item);
             pushAction(state, item, 'added', round2(row.quantity - netChange), 'Opening stock count', 'Daniel', openedAt);
         });
 
-        data.actions.forEach((action) => {
+        allActions.forEach((action) => {
             const item = state.items.find((candidate) => candidate.name === action.item);
             if (!item) return;
-            const when = new Date(now - action.days_ago * day - 30 * (1 + action.days_ago) * 60000).toISOString();
+            const when = action.months_ago !== undefined
+                ? monthsBack(action.months_ago, 14, action.minutes || 0)
+                : new Date(now - action.days_ago * day - 30 * (1 + action.days_ago) * 60000).toISOString();
             pushAction(state, item, 'adjusted', action.change, action.reason, action.by, when);
             if (when > item.updated_at) item.updated_at = when;
+        });
+
+        (data.assets || []).forEach((row) => {
+            const bought = new Date(); bought.setMonth(bought.getMonth() - row.bought_months_ago);
+            const { bought_months_ago: ignored, ...fields } = row;
+            state.assets.push({ id: state.nextAssetId++, ...fields, purchase_date: dateOnly(bought), disposal: null, created_at: bought.toISOString() });
         });
 
         save(state);
@@ -183,9 +208,11 @@ window.Alcea = window.Alcea || {};
         const fields = {
             name: text('name'),
             category: text('category').toLowerCase(),
+            station: text('station'),
             description: text('description') || null,
             quantity: text('quantity'),
             unit: text('unit'),
+            unit_cost: text('unit_cost'),
             reorder_level: text('reorder_level'),
             storage_location: text('storage_location') || null,
             expiration_date: text('expiration_date') || null,
@@ -196,8 +223,14 @@ window.Alcea = window.Alcea || {};
         if (!fields.name) errors.name = ['The name field is required.'];
         else if (fields.name.length > 255) errors.name = ['The name may not be longer than 255 characters.'];
         if (!CATEGORIES.includes(fields.category)) errors.category = ['Pick dry, frozen or wet.'];
-        if (fields.quantity === '' || Number.isNaN(Number(fields.quantity))) errors.quantity = ['The quantity field is required.'];
+        if (!['bar', 'kitchen', 'store'].includes(fields.station)) errors.station = ['The station field is required.'];
+        // Only a new item takes a quantity; an existing item's stock changes through in / out / count.
+        if (existing) fields.quantity = String(existing.quantity);
+        else if (fields.quantity === '' || Number.isNaN(Number(fields.quantity))) errors.quantity = ['The quantity field is required.'];
         else if (Number(fields.quantity) < 0) errors.quantity = ['The quantity must be at least 0.'];
+        if (fields.unit_cost !== '' && (Number.isNaN(Number(fields.unit_cost)) || Number(fields.unit_cost) < 0)) {
+            errors.unit_cost = ['The cost must be at least 0.'];
+        }
         if (!fields.unit) errors.unit = ['The unit field is required.'];
         if (fields.reorder_level !== '' && (Number.isNaN(Number(fields.reorder_level)) || Number(fields.reorder_level) < 0)) {
             errors.reorder_level = ['The reorder level must be at least 0.'];
@@ -220,6 +253,7 @@ window.Alcea = window.Alcea || {};
 
         fields.quantity = round2(Number(fields.quantity));
         fields.reorder_level = fields.reorder_level === '' ? 0 : round2(Number(fields.reorder_level));
+        fields.unit_cost = fields.unit_cost === '' ? 0 : round2(Number(fields.unit_cost));
         fields.image = image;
         return fields;
     }
@@ -441,58 +475,6 @@ window.Alcea = window.Alcea || {};
             return { item: present(item), history };
         },
 
-        async createItem(formData) {
-            const user = requireUser();
-            const fields = await readItemForm(formData, null);
-            const state = load();
-            const when = nowIso();
-            const item = { id: state.nextItemId++, ...fields, created_at: when, updated_at: when, deleted_at: null };
-            state.items.push(item);
-            pushAction(state, item, 'added', item.quantity, 'New item', user.name);
-            save(state);
-            return { message: `${item.name} added to inventory.`, item: present(item) };
-        },
-
-        async updateItem(id, formData) {
-            const user = requireUser();
-            const state = load();
-            const item = findItem(state, id);
-            const fields = await readItemForm(formData, item);
-            const difference = round2(fields.quantity - item.quantity);
-            Object.assign(item, fields, { updated_at: nowIso() });
-            if (difference !== 0) pushAction(state, item, 'adjusted', difference, 'Edited stock count', user.name);
-            save(state);
-            return { message: `${item.name} updated.`, item: present(item) };
-        },
-
-        async adjustStock(id, change, reason) {
-            await wait();
-            const user = requireUser();
-            const state = load();
-            const item = findItem(state, id);
-            const amount = round2(Number(change));
-            if (!amount || Number.isNaN(amount)) throw validationError({ change: ['Enter an amount other than 0.'] });
-            if (item.quantity + amount < 0) {
-                throw validationError({ change: [`Only ${item.quantity} ${item.unit} in stock.`] });
-            }
-            item.quantity = round2(item.quantity + amount);
-            item.updated_at = nowIso();
-            pushAction(state, item, 'adjusted', amount, String(reason || '').trim() || (amount > 0 ? 'Stock received' : 'Stock used'), user.name);
-            save(state);
-            return { message: `${item.name}: ${amount > 0 ? '+' : ''}${amount} ${item.unit}.`, item: present(item) };
-        },
-
-        async deleteItem(id) {
-            await wait();
-            const user = requireUser();
-            const state = load();
-            const item = findItem(state, id);
-            pushAction(state, item, 'removed', -item.quantity, 'Item deleted', user.name);
-            item.deleted_at = nowIso();
-            save(state);
-            return { message: `${item.name} deleted.` };
-        },
-
         async dashboard(activityPage = 1) {
             await wait();
             requireUser();
@@ -617,4 +599,10 @@ window.Alcea = window.Alcea || {};
     };
 
     Alcea.LocalApi = LocalApi;
+    // Shared with demo-workflow.js (requests, assets, forecast), which adds its methods to LocalApi.
+    Alcea.demoInternals = {
+        load, save, wait, nowIso, round2, dateOnly, clone, day, validationError, ApiError,
+        requireUser, requirePermission, currentUser, toClient, rules, rolePermissions, stationLabel,
+        present, findItem, paginate, pushAction, readItemForm, shrinkImage, PER_PAGE,
+    };
 })(window.Alcea);
