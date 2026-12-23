@@ -32,7 +32,7 @@ document.addEventListener('alcea:ready', () => {
 
     function render({ item, history: actions, forecast = [], usage = [], open_requests: open = [] }) {
         current = item;
-        document.title = `${item.name} · Alcea Inventory`;
+        document.title = `${item.name} · Alcea Management`;
         document.getElementById('item-title').textContent = item.name;
         document.getElementById('item-subtitle').innerHTML = `<span class="tag cap">${ui.esc(item.category)}</span> <span class="tag">${ui.esc(ui.stationLabel(item.station))}</span> ${ui.statusTags(item)}`;
         document.getElementById('item-forecast').innerHTML = forecastNote(item, forecast) + ui.usageChart(usage, forecast, item.unit);

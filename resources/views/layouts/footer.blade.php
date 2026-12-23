@@ -3,7 +3,7 @@
         <span>alcea coffee &copy; {{ date('Y') }} · Inventory for chefs, baristas and kitchen managers.</span>
         <span>
             Built with Laravel by <a href="https://akmalcodes.github.io/">AkmalCodes</a> ·
-            <a href="https://github.com/AkmalCodes/Alcea-Inventory">Source on GitHub</a>
+            <a href="https://github.com/AkmalCodes/Alcea-Management">Source on GitHub</a>
         </span>
     </div>
 </div>

@@ -296,7 +296,7 @@ document.addEventListener('alcea:ready', () => {
 
         function render(request) {
             current = request;
-            document.title = `${request.ref_no} · Alcea Inventory`;
+            document.title = `${request.ref_no} · Alcea Management`;
             document.getElementById('request-title').textContent = request.ref_no;
             document.getElementById('print-title').textContent = `${request.process_label} form · ${request.ref_no}`;
             document.getElementById('request-subtitle').innerHTML = `<span class="tag">${ui.esc(request.process_label)}</span> ${ui.statusChip(request.status)} <span class="ms-1">${ui.esc(request.summary)}</span>`;

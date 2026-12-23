@@ -1,6 +1,6 @@
-# Alcea - Inventory
+# Alcea Management
 
-Alcea helps chefs, baristas and kitchen managers keep track of their stock: what is on the shelves, what needs reordering, what expires this week, and who moved what.
+Alcea is a management app for a small café: every change goes through an approval workflow with automatic receivers and due dates, every action lands in a transaction log, and each role gets a dashboard made for it. Stock, assets and an ARIMA demand forecast sit on top. The sample business is "alcea coffee".
 
 **Live demo: [alcea.akmalcodes.quest](https://alcea.akmalcodes.quest)**. Pick a person on the home page ("try as") or log in with any sample account below, password `password`. The demo runs fully in your browser, so whatever you change is saved on your device only, and "Reset demo data" puts the sample data back.
 
@@ -8,19 +8,22 @@ Alcea helps chefs, baristas and kitchen managers keep track of their stock: what
 
 ## Features
 
-- **Roles and permissions**: Employer, Manager, Employee and Inspector, each with its own permissions. The Employer adds roles, picks their permissions and assigns people to a role and a station (bar, kitchen, store) on the Team & roles page.
+- **Roles and permissions**: Employer, Manager, Employee and Inspector, each with its own permissions. The Employer adds roles, picks their permissions and assigns people to a role, a station (bar, kitchen, store) and the person they report to on the Team page. People can be deactivated: they are signed out and their open tasks go to the others.
+- **Workflow tasks**: when a request reaches a step, everyone who may act on it gets a task with a due date (2 days by default). The first to act wins and the other tasks close with the reason ("Done by Daniel Lee"). Returns give the requester a task. Overdue tasks and steps nobody can receive are flagged. The Tasks page lists open, overdue and finished tasks.
+- **Workflow setup**: the Employer edits each process's steps as a draft (receiver by permission or a named person with a fallback, station, "only over the approval limit", what happens when the requester could act, due days, allowed outcomes) and publishes it as a new version. Requests keep the version they started on; old versions can be copied back (rollback).
+- **Transaction log**: every request decision, task, stock move, item and asset change, setup change and sign-in, with before / after values. The owner sees everything; managers see themselves and the people below them. Filters and CSV download.
+- **Role dashboards**: cards chosen by permission. A barista gets quick links and their station's stock, a manager also gets their team's requests and overdue tasks, the inspector gets the assets waiting for inspection, and the owner gets totals, requests per process, steps with no receiver and who is slowest to act.
 - **Every change is a request**: stock in, stock out, stock counts and item add / edit / delete go through an approval route. The requester raises it, the station manager verifies it, and the Employer approves anything worth more than the approval limit (RM100 by default, changeable). A step the requester already qualifies for is done automatically, so the owner's own small changes apply at once.
 - **Request numbers and history**: each request gets a number like `SIN/0001/26` (one counter per type and year), a route showing each step, and a history of who approved, returned or rejected it and why. Returned requests can be fixed and resubmitted; open ones can be cancelled. Every request prints as a signed form.
 - **Assets and disposal**: equipment with a tag, cost and station. Damage is reported by anyone and assessed by the station manager (repair or write off). Disposal is inspected by an inspector (never the requester), approved by the Employer, then recorded by the station with the method (sold, donated, scrapped, traded in), the details (sale price and receipt, recipient) and a proof photo.
 - **Demand forecast with ARIMA models**: monthly usage per item is forecast three months ahead with ARIMA(1,1,1), the model from my final-year project. The item page charts 12 months of usage next to the forecast; the dashboard lists items whose stock lasts less than a week at the forecast rate.
-- **Dashboard**: what is waiting for you, your latest requests, the forecast, the reorder list, items expiring within 7 days and the last week of stock movements.
 - **Inventory list and item pages**: search, filters by category, low stock and expiry, paging, photos, and a stock history with the request number of every change.
 - **Works on phones**: the table turns into cards on small screens.
 
 | Account | Role | Station | Can |
 |---|---|---|---|
-| `owner@alcea.test` | Employer | all | everything, final approval, Team & roles |
-| `manager@alcea.test` | Manager | bar | raise and verify bar requests, assess damage, record disposals |
+| `owner@alcea.test` | Employer | all | everything, final approval, Team, Workflows, Logs |
+| `manager@alcea.test` | Manager | bar | raise and verify bar requests, assess damage, record disposals, read the team's log |
 | `kitchen@alcea.test` | Manager | kitchen | the same for the kitchen |
 | `barista@alcea.test` | Employee | bar | raise stock requests, report damage |
 | `chef@alcea.test` | Employee | kitchen | the same for the kitchen |
@@ -43,18 +46,22 @@ Alcea helps chefs, baristas and kitchen managers keep track of their stock: what
 
 ```
 config/workflows.json                          stations, permissions, roles and the approval route of every process
-app/Workflow/Rules.php                         who may act on a step, which steps are skipped (pure rules)
+app/Workflow/Rules.php                         who may act on a step, which steps are skipped, who receives tasks, setup checks (pure rules)
 public/js/core/workflow-core.js                the same rules in JavaScript, for the browser demo
 tests/scenarios/workflow.json                  shared cases both versions of the rules must pass
-app/Workflow/WorkflowService.php               raise, approve, return, reject, cancel, resubmit; reference numbers
+app/Workflow/WorkflowService.php               raise, approve, return, reject, cancel, resubmit; tasks; reference numbers
+app/Workflow/Definitions.php                   steps come from the published workflow version (config seeds version 1)
+app/Support/Audit.php                          writes the transaction log (append-only)
 app/Workflow/Effects.php                       what each process changes once it is approved
-app/Http/Controllers/*Controller.php           inventory, requests, assets, dashboard, team & roles
+app/Http/Controllers/*Controller.php           inventory, requests, tasks, assets, dashboard
+app/Http/Controllers/Admin/*.php               team & roles, workflow setup, transaction log
 app/Forecasting/Forecaster.php                 monthly usage in, stored forecasts out (php artisan forecast:run)
 forecasting/forecast.py                        ARIMA(1,1,1) per item, JSON in / JSON out
 app/Console/Commands/BuildDemo.php             php artisan demo:build (static demo)
 public/js/api.js                               one data layer: HttpApi (Laravel) ...
-public/js/demo-store.js, demo-workflow.js      ... or LocalApi (browser storage, for the demo)
-public/js/{dashboard,inventory,item,requests,assets,admin}.js   one script per screen
+public/js/demo-store.js, demo-workflow.js,
+  demo-admin.js                                ... or LocalApi (browser storage, for the demo)
+public/js/{dashboard,inventory,item,requests,tasks,assets,admin,workflows,logs}.js   one script per screen
 database/seeders/data/*.php                    sample team, stock, 18 months of usage and assets
 ```
 
@@ -65,8 +72,8 @@ The screens never call the server directly. They call `Alcea.api`, which is eith
 You need PHP 8.3 or newer with the `pdo_sqlite` extension, and [Composer](https://getcomposer.org). Python 3.12+ is only needed for the forecast.
 
 ```bash
-git clone https://github.com/AkmalCodes/Alcea-Inventory.git
-cd Alcea-Inventory
+git clone https://github.com/AkmalCodes/Alcea-Management.git
+cd Alcea-Management
 composer install
 cp .env.example .env
 php artisan key:generate

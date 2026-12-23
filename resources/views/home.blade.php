@@ -8,10 +8,10 @@
     <div class="container">
         <div class="row align-items-center g-4">
             <div class="col-lg-6">
-                <span class="tag mb-3">For chefs, baristas and kitchen managers</span>
-                <h1>Know what's on your shelves <span class="accent">before service starts.</span></h1>
-                <p class="lead mt-3">Alcea keeps every station's stock in one place: what you have, what to reorder,
-                    what expires this week, and who moved what.</p>
+                <span class="tag mb-3">Alcea Management · for café owners, managers and staff</span>
+                <h1>Every change approved, <span class="accent">every step on record.</span></h1>
+                <p class="lead mt-3">Requests go to the right people automatically with due dates, every action lands in
+                    a transaction log, and each role gets its own dashboard. Stock, assets and demand forecasts included.</p>
                 <div class="d-flex flex-wrap gap-2 mt-4" data-show="in">
                     <a class="btn-alcea" href="{{ $alcea['links']['dashboard'] }}">Open dashboard</a>
                     <a class="btn-alcea-outline" href="{{ $alcea['links']['inventory'] }}">Go to inventory</a>

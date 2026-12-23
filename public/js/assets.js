@@ -156,7 +156,7 @@ document.addEventListener('alcea:ready', () => {
 
         function render({ asset, requests }) {
             current = asset;
-            document.title = `${asset.name} · Alcea Inventory`;
+            document.title = `${asset.name} · Alcea Management`;
             document.getElementById('asset-title').textContent = asset.name;
             document.getElementById('asset-subtitle').innerHTML = `<span class="ref-no me-2">${ui.esc(asset.tag)}</span>${ui.statusChip(asset.status)}`;
             document.getElementById('asset-actions').innerHTML = actionsFor(asset);

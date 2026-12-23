@@ -13,8 +13,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Alcea') · Alcea Inventory</title>
-    <meta name="description" content="Alcea Inventory: stock levels, reorder alerts, expiry dates and stock history for a café kitchen.">
+    <title>@yield('title', 'Alcea') · Alcea Management</title>
+    <meta name="description" content="Alcea Management: approval workflows with tasks and due dates, a transaction log, role dashboards, stock, assets and ARIMA demand forecasts for a café.">
     <meta name="theme-color" content="#075c3e">
     @unless ($alcea['demo'])
         <meta name="csrf-token" content="{{ csrf_token() }}">
