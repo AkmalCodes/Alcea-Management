@@ -14,7 +14,7 @@ window.Alcea = window.Alcea || {};
 
     // v2: roles, team and settings were added; an old v1 copy is simply ignored.
     // v3: requests, assets and forecasts were added; an older copy is simply ignored.
-    const STORE_KEY = 'alcea-demo-v3';
+    const STORE_KEY = 'alcea-demo-v4';
     const SESSION_KEY = 'alcea-demo-session';
     const CATEGORIES = ['dry', 'frozen', 'wet'];
     const PER_PAGE = 10;
@@ -47,8 +47,8 @@ window.Alcea = window.Alcea || {};
         const now = Date.now();
         const state = {
             items: [], actions: [], roles: [], users: [], settings: { approval_limit: data.approval_limit ?? 100 },
-            requests: [], assets: [], counters: {},
-            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1, nextRequestId: 1, nextAssetId: 1,
+            requests: [], assets: [], counters: {}, tasks: [], workflowVersions: [],
+            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1, nextRequestId: 1, nextAssetId: 1, nextTaskId: 1, nextVersionId: 1,
         };
 
         // Roles and the sample team come from config/workflows.json and database/seeders/data/team.php.
@@ -71,6 +71,7 @@ window.Alcea = window.Alcea || {};
                 password: 'password',
                 role_id: state.roles.find((role) => role.slug === member.role)?.id ?? ROLE_IDS.employee,
                 station: member.station,
+                active: true,
             });
         });
 
@@ -430,7 +431,7 @@ window.Alcea = window.Alcea || {};
 
             // Demo only: kept in this browser, never sent anywhere.
             // Everyone starts as an Employee with no station, as in RegisterController.
-            state.users.push({ id: state.nextUserId++, name: name.trim(), email: cleanEmail, password, role_id: ROLE_IDS.employee, station: null });
+            state.users.push({ id: state.nextUserId++, name: name.trim(), email: cleanEmail, password, role_id: ROLE_IDS.employee, station: null, active: true });
             save(state);
             localStorage.setItem(SESSION_KEY, JSON.stringify({ email: cleanEmail }));
             return { message: 'Welcome to Alcea!', redirect: '/dashboard/' };

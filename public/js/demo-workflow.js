@@ -48,24 +48,110 @@
         return Number(state.settings.approval_limit ?? 100);
     }
 
+    // ---------- workflow versions (same as App\Workflow\Definitions) ----------
+    const FORM_STEPS = ['assess', 'inspect', 'complete'];
+    const DEFAULT_DUE_DAYS = 2;
+
+    /** Fill the fields a seed step leaves out, so every reader sees one shape. */
+    function normaliseStep(step) {
+        const out = { ...step };
+        out.receiver = out.receiver || { type: 'permission', permission: out.permission || null };
+        out.due_days = Number(out.due_days ?? DEFAULT_DUE_DAYS);
+        out.outcomes = [...new Set(['approve', ...(out.outcomes || ['approve', 'return', 'reject'])])];
+        out.station = Boolean(out.station);
+        out.when = out.when || 'always';
+        out.self = out.self || 'never';
+        if (FORM_STEPS.includes(out.code)) out.form = out.code;
+        return out;
+    }
+
+    /** The published version of a process; version 1 is made from the seed steps when there is none. */
+    function publishedVersion(state, process) {
+        state.workflowVersions = state.workflowVersions || [];
+        let version = state.workflowVersions.find((row) => row.process === process && row.status === 'published');
+        if (!version) {
+            state.nextVersionId = state.nextVersionId || 1;
+            version = {
+                id: state.nextVersionId++, process, version: 1, status: 'published', note: 'Starting setup',
+                steps: processConfig(process).steps.map(normaliseStep), published_at: d.nowIso(), published_by: null,
+            };
+            state.workflowVersions.push(version);
+        }
+        return version;
+    }
+
+    /** Config meta with the steps of the version the request was raised on. */
+    function requestProcess(state, request) {
+        const version = (state.workflowVersions || []).find((row) => row.id === request.workflow_version_id) || publishedVersion(state, request.process);
+        return { ...processConfig(request.process), steps: version.steps.map(normaliseStep) };
+    }
+
     // ---------- requests ----------
-    function steps(request) {
-        const byCode = Object.fromEntries(processConfig(request.process).steps.map((step) => [step.code, step]));
+    function steps(state, request) {
+        const byCode = Object.fromEntries(requestProcess(state, request).steps.map((step) => [step.code, step]));
         return request.route.map((code) => byCode[code]);
     }
 
-    function currentStep(request) {
-        return steps(request).find((step) => step.code === request.current_step) || null;
+    function currentStep(state, request) {
+        return steps(state, request).find((step) => step.code === request.current_step) || null;
+    }
+
+    // ---------- tasks (same as WorkflowService) ----------
+    function tasksOf(state, request) {
+        return (state.tasks || []).filter((task) => task.request_id === request.id);
+    }
+
+    /** The user's open task on the current step, or null. Only a task holder may act. */
+    function openTask(state, request, user) {
+        if (request.status !== 'pending' || !request.current_step) return null;
+        return tasksOf(state, request).find((task) => task.status === 'open' && task.step === request.current_step && task.user_id === user.id) || null;
     }
 
     function canAct(state, request, user) {
-        if (request.status !== 'pending') return false;
-        return core.canAct(currentStep(request), ruleUser(state, user), ruleUser(state, userById(state, request.requested_by)), request.station);
+        return Boolean(openTask(state, request, user));
     }
 
-    function actors(state, request) {
+    function openOnCurrentStep(state, request) {
         if (request.status !== 'pending') return [];
-        return state.users.filter((user) => canAct(state, request, user)).sort((a, b) => a.name.localeCompare(b.name));
+        return tasksOf(state, request).filter((task) => task.status === 'open' && task.step === request.current_step);
+    }
+
+    function giveTask(state, request, user, step, dueDays) {
+        const now = d.nowIso();
+        state.tasks = state.tasks || [];
+        state.nextTaskId = state.nextTaskId || 1;
+        state.tasks.push({
+            id: state.nextTaskId++, request_id: request.id, step, user_id: user.id, status: 'open',
+            due_at: core.dueAt(now, dueDays), acted_at: null, closed_reason: null, created_at: now,
+        });
+    }
+
+    /** One open task for every active user who receives the step (none = "no receiver"). */
+    function assignTasks(state, request, step) {
+        const active = state.users.filter((user) => user.active !== false);
+        const requester = userById(state, request.requested_by);
+        core.receivers(step, active.map((user) => ruleUser(state, user)), ruleUser(state, requester), request.station)
+            .forEach((receiver) => giveTask(state, request, userById(state, receiver.id), step.code, step.due_days ?? DEFAULT_DUE_DAYS));
+    }
+
+    function closeOpenTasks(state, request, reason) {
+        tasksOf(state, request).filter((task) => task.status === 'open')
+            .forEach((task) => Object.assign(task, { status: 'closed', closed_reason: reason }));
+    }
+
+    /** The acting receiver's task is done; everyone else's open task closes with the reason. */
+    function finishTask(state, request, task, reason) {
+        Object.assign(task, { status: 'done', acted_at: d.nowIso() });
+        closeOpenTasks(state, request, reason);
+    }
+
+    function presentTask(task) {
+        return {
+            id: task.id, step: task.step, status: task.status, due_at: task.due_at,
+            overdue: core.isOverdue(task, d.nowIso()),
+            age_days: Math.floor((Date.now() - new Date(task.created_at).getTime()) / 86400000),
+            acted_at: task.acted_at, closed_reason: task.closed_reason, created_at: task.created_at,
+        };
     }
 
     function log(state, request, step, decision, user, remark = null, fields = null) {
@@ -218,7 +304,7 @@
 
     // ---------- engine (same as WorkflowService) ----------
     function advance(state, request, fromIndex) {
-        const list = steps(request);
+        const list = steps(state, request);
         const requester = userById(state, request.requested_by);
         const result = core.nextPending(list, fromIndex, ruleUser(state, requester), request.station);
         result.auto.forEach((auto) => {
@@ -233,6 +319,7 @@
             request.actions.push({ step: null, decision: 'applied', user_id: null, user_name: null, role_name: null, remark: 'Change applied', fields: null, created_at: d.nowIso() });
         } else {
             Object.assign(request, { status: 'pending', current_step: list[result.pending].code });
+            assignTasks(state, request, list[result.pending]);
         }
     }
 
@@ -245,8 +332,9 @@
 
     /** Raise a request; changes are made to a copy of the state and saved only when everything passed. */
     function raise(state, user, process, data) {
-        const config = processConfig(process);
         authorizeRaise(state, user, process);
+        const version = publishedVersion(state, process);
+        const config = { ...processConfig(process), steps: version.steps.map(normaliseStep) };
         check(process, data.payload, data.subject || null);
         const value = d.round2(Number(data.value) || 0);
         const now = d.nowIso();
@@ -254,6 +342,7 @@
             id: state.nextRequestId++,
             ref_no: nextReference(state, config.prefix),
             process,
+            workflow_version_id: version.id,
             status: 'pending',
             station: data.station,
             subject_type: data.subject_type || null,
@@ -279,8 +368,11 @@
     // ---------- shaping (same as RequestPresenter) ----------
     function summary(state, request, viewer) {
         const config = processConfig(request.process);
-        const step = currentStep(request);
+        const step = currentStep(state, request);
         const requester = userById(state, request.requested_by);
+        const waitingTasks = openOnCurrentStep(state, request);
+        const mine = tasksOf(state, request).find((task) => task.user_id === viewer.id && task.status === 'open'
+            && (task.step === null || task.step === request.current_step));
         return {
             id: request.id,
             ref_no: request.ref_no,
@@ -295,18 +387,20 @@
             value: request.value,
             current_step: request.current_step,
             current_step_label: step ? step.label : null,
-            waiting_for: actors(state, request).map((user) => user.name),
+            waiting_for: waitingTasks.map((task) => userById(state, task.user_id).name).sort((a, b) => a.localeCompare(b)),
+            no_receiver: request.status === 'pending' && waitingTasks.length === 0,
+            my_task: mine ? presentTask(mine) : null,
             requester: { id: requester.id, name: requester.name },
             created_at: request.created_at,
             decided_at: request.decided_at,
-            can_act: canAct(state, request, viewer),
+            can_act: request.status === 'pending' && Boolean(mine) && mine.step !== null,
         };
     }
 
-    function stepStates(request) {
+    function stepStates(state, request) {
         const lastRound = request.actions.map((action) => action.decision).lastIndexOf('resubmitted');
         const round = request.actions.slice(Math.max(0, lastRound));
-        return processConfig(request.process).steps.map((step) => {
+        return requestProcess(state, request).steps.map((step) => {
             const last = [...round].reverse().find((action) => action.step === step.code);
             let state = 'waiting';
             if (!request.route.includes(step.code)) state = 'not_needed';
@@ -320,22 +414,24 @@
     }
 
     function detail(state, request, viewer) {
-        const labels = Object.fromEntries(processConfig(request.process).steps.map((step) => [step.code, step.label]));
+        const labels = Object.fromEntries(requestProcess(state, request).steps.map((step) => [step.code, step.label]));
         const subject = subjectOf(state, request);
         const isRequester = request.requested_by === viewer.id;
-        const formKey = `${request.process}.${request.current_step}`;
         return {
             ...summary(state, request, viewer),
             payload: request.payload,
             subject_name: subject ? (request.subject_type === 'asset' ? `${subject.name} (${subject.tag})` : subject.name) : null,
-            steps: stepStates(request),
+            steps: stepStates(state, request),
+            tasks: tasksOf(state, request).map((task) => ({
+                ...presentTask(task),
+                step_label: task.step ? labels[task.step] || task.step : 'Resubmit',
+                user_name: userById(state, task.user_id).name,
+            })),
             approval_limit: approvalLimit(state),
             actions: request.actions.map((action) => ({ ...action, step_label: action.step ? labels[action.step] || action.step : null })),
             can_cancel: isRequester && OPEN.includes(request.status),
             can_resubmit: isRequester && request.status === 'returned',
-            step_form: request.status === 'pending'
-                ? ({ 'asset_damage.assess': 'assess', 'asset_disposal.inspect': 'inspect', 'asset_disposal.complete': 'complete' })[formKey] || null
-                : null,
+            step_form: request.status === 'pending' ? (currentStep(state, request)?.form || null) : null,
         };
     }
 
@@ -627,18 +723,24 @@
             const request = state.requests.find((candidate) => String(candidate.id) === String(id));
             if (!request) throw new ApiError('That request does not exist.', 404);
             if (request.status !== 'pending') fail('request', 'This request is not waiting for anyone.');
-            if (!canAct(state, request, user)) throw forbidden('You cannot act on this step.');
+            const task = openTask(state, request, user);
+            if (!task) throw forbidden('You cannot act on this step.');
             if (['reject', 'return'].includes(decision) && !remark) fail('remark', decision === 'reject' ? 'Say why you reject it.' : 'Say what needs changing.');
-            const step = currentStep(request);
+            const step = currentStep(state, request);
 
             if (decision === 'approve') {
                 const clean = await stepFields(request, step.code, fields, remark, photo);
+                finishTask(state, request, task, `Done by ${user.name}`);
                 log(state, request, step.code, 'approved', user, remark, Object.keys(clean).length ? clean : null);
                 advance(state, request, request.route.indexOf(step.code) + 1); // throws (nothing saved) if the change no longer fits
             } else if (decision === 'return') {
+                finishTask(state, request, task, `Returned by ${user.name}`);
                 log(state, request, step.code, 'returned', user, remark);
                 Object.assign(request, { status: 'returned', current_step: null });
+                // The requester's turn: fix and resubmit (or cancel).
+                giveTask(state, request, userById(state, request.requested_by), null, DEFAULT_DUE_DAYS);
             } else {
+                finishTask(state, request, task, `Rejected by ${user.name}`);
                 log(state, request, step.code, 'rejected', user, remark);
                 Object.assign(request, { status: 'rejected', current_step: null, decided_at: d.nowIso() });
                 onClose(state, request);
@@ -656,6 +758,7 @@
                 if (!request) throw new ApiError('That request does not exist.', 404);
                 if (request.requested_by !== user.id) throw forbidden('Only the person who raised this request can do that.');
                 if (!OPEN.includes(request.status)) fail('request', 'Only an open request can be cancelled.');
+                closeOpenTasks(state, request, 'Cancelled by the requester');
                 log(state, request, null, 'cancelled', user, remark);
                 Object.assign(request, { status: 'cancelled', current_step: null, decided_at: d.nowIso() });
                 onClose(state, request);
@@ -688,8 +791,10 @@
                     }
                     check(request.process, request.payload, item);
                 }
-                request.route = core.route(processConfig(request.process), request.value, approvalLimit(state)).map((step) => step.code);
+                request.route = core.route(requestProcess(state, request), request.value, approvalLimit(state)).map((step) => step.code);
                 request.status = 'pending';
+                tasksOf(state, request).filter((task) => task.step === null && task.status === 'open')
+                    .forEach((task) => Object.assign(task, { status: 'done', acted_at: d.nowIso() }));
                 log(state, request, null, 'resubmitted', user, String(input.remark || '').trim() || null);
                 advance(state, request, 0);
                 const row = detail(state, request, user);
@@ -813,7 +918,8 @@
             const tasks = state.requests.filter((request) => canAct(state, request, user)).sort((a, b) => a.id - b.id);
             result.low_stock = result.low_stock.map((row) => ({ ...row, forecast: undefined }));
             result.expiring = result.expiring.map((row) => ({ ...row, forecast: undefined }));
-            result.tasks = { total: tasks.length, items: tasks.slice(0, 5).map((request) => summary(state, request, user)) };
+            const taskRows = tasks.map((request) => summary(state, request, user));
+            result.tasks = { total: taskRows.length, overdue: taskRows.filter((row) => row.my_task?.overdue).length, items: taskRows.slice(0, 5) };
             result.my_requests = state.requests.filter((request) => request.requested_by === user.id)
                 .sort((a, b) => b.id - a.id).slice(0, 4).map((request) => summary(state, request, user));
             // This month's forecast and how many days the stock lasts at that rate (same rule as DashboardController).
