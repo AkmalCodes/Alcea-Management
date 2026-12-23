@@ -32,7 +32,10 @@
         </div>
     </div>
 </div>
-@include('assets.sheets')
+@endsection
+
+@section('sheets')
+    @include('assets.sheets')
 @endsection
 
 @section('scripts')

@@ -50,6 +50,8 @@
     </div>
 
     @include('partials.sheets')
+    {{-- Page pop-ups live outside .blur-target, or they would be blurred with the page behind them. --}}
+    @yield('sheets')
 
     <div id="alcea-toast" class="alcea-toast" role="status" aria-live="polite">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="color:var(--alcea-green)"><path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0m-3.97-3.03a.75.75 0 0 0-1.08.02L7.48 9.42 5.38 7.3a.75.75 0 0 0-1.06 1.06L6.97 11a.75.75 0 0 0 1.08-.02l3.99-4.99a.75.75 0 0 0-.01-1.05z"/></svg>

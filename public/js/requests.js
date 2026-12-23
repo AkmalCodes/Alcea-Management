@@ -202,7 +202,7 @@ document.addEventListener('alcea:ready', () => {
 
         function stepFormHtml(request) {
             if (request.step_form === 'assess') {
-                return `<fieldset class="field-group mb-3"><legend class="form-label small mb-1">Outcome *</legend>
+                return `<fieldset class="mb-3" data-outcome><legend class="form-label small fw-semibold mb-1">Outcome *</legend>
                     <div class="form-check"><input class="form-check-input" type="radio" name="outcome" id="outcome-repair" value="repair"><label class="form-check-label" for="outcome-repair">Repair: back in service</label></div>
                     <div class="form-check"><input class="form-check-input" type="radio" name="outcome" id="outcome-write-off" value="write_off"><label class="form-check-label" for="outcome-write-off">Write off: keep as damaged, ready for disposal</label></div>
                 </fieldset>`;
@@ -212,7 +212,7 @@ document.addEventListener('alcea:ready', () => {
                 const option = (value, label) => `<option value="${value}" ${proposed === value ? 'selected' : ''}>${label}</option>`;
                 return `<div class="field-group mb-2"><label class="form-label small" for="dispose-method">How was it disposed of? *</label>
                         <select class="form-select" id="dispose-method" name="method">${option('sell', 'Sold')}${option('donate', 'Donated')}${option('scrap', 'Scrapped')}${option('trade_in', 'Traded in')}</select></div>
-                    <div class="row g-2" data-method-fields="sell">
+                    <div class="row g-2 mb-2" data-method-fields="sell">
                         <div class="col-6"><div class="field-group"><label class="form-label small" for="sale-price">Sale price (RM) *</label><input class="form-control" id="sale-price" name="sale_price" type="number" min="0" step="0.01"></div></div>
                         <div class="col-6"><div class="field-group"><label class="form-label small" for="receipt-no">Receipt no. *</label><input class="form-control" id="receipt-no" name="receipt_no" maxlength="60"></div></div>
                     </div>
@@ -294,7 +294,10 @@ document.addEventListener('alcea:ready', () => {
             } catch (error) {
                 document.getElementById('request-title').textContent = 'Request not found';
                 document.getElementById('request-detail').innerHTML = ui.emptyState(error.message);
-                document.getElementById('request-history').innerHTML = '';
+                // Nothing to route, print or show history for: keep only the message.
+                document.getElementById('request-route').closest('section').hidden = true;
+                document.getElementById('request-history').closest('section').hidden = true;
+                root.querySelector('[data-print]').hidden = true;
             }
         }
 

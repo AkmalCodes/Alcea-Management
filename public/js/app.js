@@ -88,7 +88,7 @@ window.Alcea = window.Alcea || {};
 
     const STATUS_TAGS = {
         pending: ['amber', 'Pending'],
-        returned: ['amber', 'Returned to you'],
+        returned: ['amber', 'Returned'],
         approved: ['', 'Approved'],
         rejected: ['danger', 'Rejected'],
         cancelled: ['muted', 'Cancelled'],
@@ -320,6 +320,16 @@ window.Alcea = window.Alcea || {};
         form.querySelector('[data-form-error]')?.classList.add('d-none');
     }
 
+    // Once a field with an error is edited, its old message goes: it described the previous value.
+    function clearFieldError(event) {
+        const wrapper = event.target.closest?.('.is-invalid');
+        if (!wrapper) return;
+        wrapper.classList.remove('is-invalid');
+        if (wrapper.nextElementSibling?.classList.contains('field-error')) wrapper.nextElementSibling.remove();
+    }
+    document.addEventListener('input', clearFieldError);
+    document.addEventListener('change', clearFieldError);
+
     function showErrors(form, error) {
         clearErrors(form);
         const errors = error.errors || {};
@@ -327,7 +337,7 @@ window.Alcea = window.Alcea || {};
         Object.entries(errors).forEach(([field, messages]) => {
             const input = form.querySelector(`[name="${field}"]`);
             if (!input) return;
-            const wrapper = input.closest('.field-group') || input;
+            const wrapper = input.closest('.field-group, fieldset') || input; // a radio group shows one message under the group
             wrapper.classList.add('is-invalid');
             const note = document.createElement('div');
             note.className = 'field-error';
@@ -668,7 +678,7 @@ window.Alcea = window.Alcea || {};
             form.querySelectorAll('[data-quick]').forEach((button) => {
                 button.addEventListener('click', () => {
                     form.amount.value = qty((Number(form.amount.value) || 0) + Number(button.dataset.quick));
-                    this.updatePreview();
+                    form.amount.dispatchEvent(new Event('input', { bubbles: true })); // clears an old error too
                 });
             });
             form.amount.addEventListener('input', () => this.updatePreview());

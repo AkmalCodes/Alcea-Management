@@ -51,6 +51,10 @@
 </div>
 
 {{-- Role editor --}}
+@endsection
+
+{{-- Outside .blur-target (see layouts/main), so the pop-up is not blurred with the page. --}}
+@section('sheets')
 <div class="sheet-backdrop" id="role-sheet" role="dialog" aria-modal="true" aria-labelledby="role-sheet-title" aria-hidden="true">
     <form class="sheet" id="role-form" novalidate>
         <div class="sheet-head">
@@ -58,7 +62,7 @@
             <button type="button" class="btn-close" data-close aria-label="Close"></button>
         </div>
         <div class="sheet-body">
-            <div class="field-group">
+            <div class="field-group mb-2">
                 <label for="role-name">Name</label>
                 <input class="form-control" id="role-name" name="name" maxlength="50" required autofocus>
             </div>
@@ -66,7 +70,7 @@
                 <label for="role-description">What this role does <span class="form-hint">(optional)</span></label>
                 <input class="form-control" id="role-description" name="description" maxlength="255">
             </div>
-            <fieldset class="field-group mb-0">
+            <fieldset class="mt-3 mb-0">{{-- not .field-group: that lays children out in one row --}}
                 <legend class="h6 mb-1" style="font-size:.9rem">Permissions</legend>
                 <p class="form-hint mb-2" data-employer-note hidden>The Employer always has every permission.</p>
                 <div id="role-permissions" class="permission-list"></div>

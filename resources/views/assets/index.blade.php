@@ -33,7 +33,10 @@
     </section>
     <div class="pager mt-3" id="asset-pager"></div>
 </div>
-@include('assets.sheets')
+@endsection
+
+@section('sheets')
+    @include('assets.sheets')
 @endsection
 
 @section('scripts')

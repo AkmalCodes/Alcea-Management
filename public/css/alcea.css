@@ -519,7 +519,7 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
 }
 .role-badge:empty { display: none; }
 .member-select { width: auto; max-width: 9.5rem; border-color: var(--alcea-line); }
-.permission-list { display: grid; gap: 0.35rem; }
+.permission-list { display: grid; gap: 0.35rem; clear: both; } /* Bootstrap floats <legend>; the list must start below it */
 .permission-list .form-check { padding: 0.45rem 0.6rem 0.45rem 2.1rem; border: 1px solid var(--alcea-tint-strong); border-radius: var(--alcea-radius); }
 .permission-list .form-check-input:checked { background-color: var(--alcea-green); border-color: var(--alcea-green); }
 .role-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
