@@ -5,7 +5,7 @@
     $clientConfig = [
         'demo' => $alcea['demo'],
         'links' => $alcea['links'],
-        'user' => $user ? ['name' => $user->name, 'email' => $user->email] : null,
+        'user' => $user?->loadMissing('role')->toClient(),
     ];
 @endphp
 <!doctype html>

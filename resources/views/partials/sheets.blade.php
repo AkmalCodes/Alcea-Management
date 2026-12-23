@@ -29,9 +29,9 @@
             </div>
             <button type="submit" class="btn-alcea w-100">Login</button>
             <div class="demo-login mt-3">
-                Just looking? Use the demo account:
-                <code>demo@alcea.test</code> / <code>password</code>
-                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" data-fill-demo>Fill it in</button>
+                Just looking? Sample logins (password <code>password</code>):
+                <code>owner@alcea.test</code>, <code>manager@alcea.test</code>, <code>barista@alcea.test</code>
+                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" data-login-as="owner@alcea.test">Sign in as the owner</button>
             </div>
         </form>
     </div>

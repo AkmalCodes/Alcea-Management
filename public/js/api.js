@@ -94,6 +94,14 @@ window.Alcea = window.Alcea || {};
         deleteItem: (id) => request('DELETE', `/inventory/${encodeURIComponent(id)}`),
 
         dashboard: (activityPage = 1) => request('GET', `/dashboard/data${toQuery({ page: activityPage })}`),
+
+        // Team & roles (Employer)
+        accessData: () => request('GET', '/admin/access/data'),
+        createRole: (fields) => request('POST', '/admin/roles', fields),
+        updateRole: (id, fields) => request('PATCH', `/admin/roles/${encodeURIComponent(id)}`, fields),
+        deleteRole: (id) => request('DELETE', `/admin/roles/${encodeURIComponent(id)}`),
+        updateMember: (id, fields) => request('PATCH', `/admin/users/${encodeURIComponent(id)}`, fields),
+        saveSettings: (fields) => request('PATCH', '/admin/settings', fields),
     };
 
     Alcea.ApiError = ApiError;

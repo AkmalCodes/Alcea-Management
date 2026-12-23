@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AccessController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InventoryController;
@@ -28,4 +29,15 @@ Route::middleware('auth')->group(function () {
     Route::patch('/inventory/{inventory}', [InventoryController::class, 'update'])->name('inventory.update');
     Route::post('/inventory/{inventory}/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');
     Route::delete('/inventory/{inventory}', [InventoryController::class, 'destroy'])->name('inventory.destroy');
+
+    // ================== Team & roles (Employer: roles.manage) ==================
+    Route::middleware('can:roles.manage')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/access', [AccessController::class, 'view'])->name('access');
+        Route::get('/access/data', [AccessController::class, 'data'])->name('access.data');
+        Route::post('/roles', [AccessController::class, 'storeRole'])->name('roles.store');
+        Route::patch('/roles/{role}', [AccessController::class, 'updateRole'])->name('roles.update');
+        Route::delete('/roles/{role}', [AccessController::class, 'destroyRole'])->name('roles.destroy');
+        Route::patch('/users/{user}', [AccessController::class, 'updateUser'])->name('users.update');
+        Route::patch('/settings', [AccessController::class, 'updateSettings'])->name('settings.update');
+    });
 });

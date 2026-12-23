@@ -284,14 +284,33 @@ window.Alcea = window.Alcea || {};
         const user = api.currentUser();
         document.body.dataset.auth = user ? 'in' : 'out';
         document.querySelectorAll('[data-user-name]').forEach((element) => { element.textContent = user ? user.name : ''; });
+        document.querySelectorAll('[data-user-role]').forEach((element) => {
+            element.textContent = user ? [user.role, user.station_label].filter(Boolean).join(' · ') : '';
+        });
+        // Menu entries and buttons the user's role does not allow are hidden (the server refuses them anyway).
+        document.querySelectorAll('[data-permission]').forEach((element) => {
+            element.hidden = !can(element.dataset.permission);
+        });
 
-        // Demo pages are static files, so the guard runs here instead of in Laravel.
+        // Demo pages are static files, so the guards run here instead of in Laravel.
         if (!user && document.body.hasAttribute('data-requires-auth')) {
             window.location.replace(`${config.links.home}?login=1`);
             return false;
         }
+        const needs = document.querySelector('[data-needs-permission]')?.dataset.needsPermission;
+        if (user && needs && !can(needs)) {
+            window.location.replace(config.links.dashboard);
+            return false;
+        }
         return true;
     }
+
+    /** Whether the signed-in user's role has a permission (codes from config/workflows.json). */
+    function can(permission) {
+        const user = api.currentUser();
+        return Boolean(user && (user.permissions || []).includes(permission));
+    }
+    Alcea.can = can;
 
     function initAuthForms() {
         const loginForm = document.getElementById('login-form');
@@ -327,11 +346,15 @@ window.Alcea = window.Alcea || {};
             }
         });
 
-        document.querySelectorAll('[data-fill-demo]').forEach((button) => {
-            button.addEventListener('click', () => {
-                openSheet('login-sheet');
-                loginForm.email.value = 'demo@alcea.test';
-                loginForm.password.value = 'password';
+        // "Try as" cards: sign straight in with one of the sample team logins (seeder data, password "password").
+        document.querySelectorAll('[data-login-as]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                try {
+                    const result = await withBusy(button, () => api.login({ email: button.dataset.loginAs, password: 'password' }));
+                    window.location.href = result.redirect || config.links.dashboard;
+                } catch (error) {
+                    toast(error.message, 'error');
+                }
             });
         });
 
@@ -571,7 +594,7 @@ window.Alcea = window.Alcea || {};
         esc, qty, date, daysUntil, expiryText, timeAgo, initials, itemLink, icons,
         statusTags, stockMeter, thumb, emptyState, renderPager,
         toast, openSheet, closeSheet, confirmDialog, showErrors, clearErrors,
-        itemForm, adjustForm, deleteItem,
+        itemForm, adjustForm, deleteItem, can,
     };
 
     document.addEventListener('DOMContentLoaded', () => {

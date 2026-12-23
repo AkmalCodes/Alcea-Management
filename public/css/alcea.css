@@ -505,3 +505,34 @@ a.stat-card:hover { transform: translateY(-2px); box-shadow: var(--alcea-shadow-
     .toolbar .pill-tabs { flex: 1 1 auto; }
 }
 .form-hint code { color: var(--alcea-green); }
+
+/* ---------- roles and team ---------- */
+.role-badge {
+    display: inline-block;
+    margin-left: 0.25rem;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: var(--alcea-tint-strong);
+    color: var(--alcea-green);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.role-badge:empty { display: none; }
+.member-select { width: auto; max-width: 9.5rem; border-color: var(--alcea-line); }
+.permission-list { display: grid; gap: 0.35rem; }
+.permission-list .form-check { padding: 0.45rem 0.6rem 0.45rem 2.1rem; border: 1px solid var(--alcea-tint-strong); border-radius: var(--alcea-radius); }
+.permission-list .form-check-input:checked { background-color: var(--alcea-green); border-color: var(--alcea-green); }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+.role-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem;
+    padding: 0.7rem 0.8rem; text-align: left; background: #fff;
+    border: 1px solid var(--alcea-line); border-radius: var(--alcea-radius-lg);
+    box-shadow: var(--alcea-shadow); transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.role-card:hover, .role-card:focus-visible { transform: translateY(-2px); box-shadow: var(--alcea-shadow-lift); }
+.role-card strong { color: var(--alcea-green); }
+.role-card span { font-size: 0.8rem; color: var(--alcea-muted); }
+@media (max-width: 575.98px) {
+    .plain-list li:has(.member-select) { flex-wrap: wrap; }
+    .member-select { max-width: none; flex: 1 1 40%; }
+}

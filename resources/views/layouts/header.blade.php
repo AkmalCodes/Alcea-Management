@@ -7,7 +7,7 @@
         </a>
 
         <div class="d-flex align-items-center gap-1">
-            <span class="top-user d-none d-sm-inline me-1" data-show="in">Hi, <strong data-user-name>{{ $user?->name }}</strong></span>
+            <span class="top-user d-none d-sm-inline me-1" data-show="in">Hi, <strong data-user-name>{{ $user?->name }}</strong> <span class="role-badge" data-user-role>{{ $user?->role?->role_name }}</span></span>
 
             <button type="button" class="top-link" data-show="out" data-open="login-sheet">
                 <span>Login</span>
@@ -35,6 +35,7 @@
             <li><a href="{{ $alcea['links']['dashboard'] }}" class="{{ $page === 'dashboard' ? 'active' : '' }}" @if ($page === 'dashboard') aria-current="page" @endif>Dashboard</a></li>
             <li><a href="{{ $alcea['links']['inventory'] }}" class="{{ in_array($page, ['inventory', 'item']) ? 'active' : '' }}" @if ($page === 'inventory') aria-current="page" @endif>Inventory</a></li>
             <li><a href="{{ $alcea['links']['inventory'] }}?stock=low">Reorder list</a></li>
+            <li data-permission="roles.manage" hidden><a href="{{ $alcea['links']['access'] }}" class="{{ $page === 'access' ? 'active' : '' }}" @if ($page === 'access') aria-current="page" @endif>Team &amp; roles</a></li>
         </ul>
     </div>
 </nav>

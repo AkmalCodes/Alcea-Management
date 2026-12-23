@@ -12,14 +12,16 @@ window.Alcea = window.Alcea || {};
 (function (Alcea) {
     'use strict';
 
-    const STORE_KEY = 'alcea-demo-v1';
+    // v2: roles, team and settings were added; an old v1 copy is simply ignored.
+    const STORE_KEY = 'alcea-demo-v2';
     const SESSION_KEY = 'alcea-demo-session';
     const CATEGORIES = ['dry', 'frozen', 'wet'];
     const PER_PAGE = 10;
     const ACTIVITY_PER_PAGE = 8;
     const EXPIRY_WARNING_DAYS = 7;
     const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-    const DEMO_USER = { name: 'Demo Barista', email: 'demo@alcea.test', password: 'password' };
+    // The fixed ids of the built-in roles, the same as database/seeders/RolesTableSeeder.php.
+    const ROLE_IDS = { employer: 1, employee: 2, manager: 3, inspector: 4 };
 
     const ApiError = Alcea.ApiError;
     const day = 24 * 60 * 60 * 1000;
@@ -40,9 +42,35 @@ window.Alcea = window.Alcea || {};
 
     // ---------- seeding ----------
     function seed() {
-        const data = window.ALCEA_DEMO_DATA || { items: [], actions: [] };
+        const data = window.ALCEA_DEMO_DATA || { items: [], actions: [], team: [], rules: {} };
         const now = Date.now();
-        const state = { items: [], actions: [], users: [clone(DEMO_USER)], nextItemId: 1, nextActionId: 1 };
+        const state = {
+            items: [], actions: [], roles: [], users: [], settings: { approval_limit: data.approval_limit ?? 100 },
+            nextItemId: 1, nextActionId: 1, nextRoleId: 5, nextUserId: 1,
+        };
+
+        // Roles and the sample team come from config/workflows.json and database/seeders/data/team.php.
+        Object.entries(rules().roles || {}).forEach(([slug, role]) => {
+            state.roles.push({
+                id: ROLE_IDS[slug] ?? state.nextRoleId++,
+                name: role.label,
+                slug,
+                description: role.description,
+                permissions: role.permissions === '*' ? [] : role.permissions,
+                is_system: role.system,
+            });
+        });
+        state.roles.sort((a, b) => a.id - b.id);
+        (data.team || []).forEach((member) => {
+            state.users.push({
+                id: state.nextUserId++,
+                name: member.name,
+                email: member.email,
+                password: 'password',
+                role_id: state.roles.find((role) => role.slug === member.role)?.id ?? ROLE_IDS.employee,
+                station: member.station,
+            });
+        });
 
         data.items.forEach((row) => {
             const movements = data.actions.filter((action) => action.item === row.name);
@@ -218,12 +246,115 @@ window.Alcea = window.Alcea || {};
         });
     }
 
+    // ---------- roles and permissions (same rules as app/Models/Role.php and User.php) ----------
+    function rules() {
+        return (window.ALCEA_DEMO_DATA && window.ALCEA_DEMO_DATA.rules) || { permissions: {}, stations: {}, roles: {} };
+    }
+
+    const permissionCodes = () => Object.keys(rules().permissions || {});
+
+    function rolePermissions(role) {
+        if (!role) return [];
+        if (role.slug === 'employer') return permissionCodes(); // the owner always has everything
+        return permissionCodes().filter((code) => role.permissions.includes(code));
+    }
+
+    function stationLabel(station) {
+        return station ? (rules().stations[station] || station) : 'All stations';
+    }
+
+    /** The signed-in user in the same shape as User::toClient(); read fresh, so a role change shows at once. */
+    function toClient(state, user) {
+        const role = state.roles.find((candidate) => candidate.id === user.role_id);
+        return {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: role ? role.name : null,
+            role_slug: role ? role.slug : null,
+            station: user.station,
+            station_label: stationLabel(user.station),
+            permissions: rolePermissions(role),
+        };
+    }
+
     function currentUser() {
         try {
-            return JSON.parse(localStorage.getItem(SESSION_KEY)) || null;
+            const session = JSON.parse(localStorage.getItem(SESSION_KEY));
+            if (!session) return null;
+            const state = load();
+            const user = state.users.find((candidate) => candidate.email === session.email);
+            return user ? toClient(state, user) : null;
         } catch (error) {
             return null;
         }
+    }
+
+    function requirePermission(permission) {
+        const user = requireUser();
+        if (!user.permissions.includes(permission)) throw new ApiError('You do not have permission to do that.', 403);
+        return user;
+    }
+
+    function refuse(message) {
+        return validationError({ access: [message] });
+    }
+
+    /** Same shape as Admin\AccessController::snapshot(). */
+    function accessSnapshot(state, message) {
+        const byName = (a, b) => a.name.localeCompare(b.name);
+        return {
+            message,
+            permissions: Object.entries(rules().permissions).map(([code, label]) => ({ code, label })),
+            stations: Object.entries(rules().stations).map(([code, label]) => ({ code, label })),
+            roles: state.roles.map((role) => ({
+                id: role.id,
+                name: role.name,
+                slug: role.slug,
+                description: role.description,
+                permissions: rolePermissions(role),
+                is_system: role.is_system,
+                is_employer: role.slug === 'employer',
+                users_count: state.users.filter((user) => user.role_id === role.id).length,
+            })),
+            users: [...state.users].sort(byName).map((user) => ({
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role_id: user.role_id,
+                role: state.roles.find((role) => role.id === user.role_id)?.name ?? null,
+                station: user.station,
+                station_label: stationLabel(user.station),
+            })),
+            approval_limit: state.settings.approval_limit,
+        };
+    }
+
+    /** True when the change would leave nobody able to manage roles (no lock-out). */
+    function wouldLeaveNoManager(state, { userId = null, roleId = null } = {}) {
+        return !state.users.some((user) => {
+            if (user.id === userId || user.role_id === roleId) return false;
+            return rolePermissions(state.roles.find((role) => role.id === user.role_id)).includes('roles.manage');
+        });
+    }
+
+    function readRole(state, fields, existing) {
+        const name = String(fields.name || '').trim();
+        const errors = {};
+        if (!name) errors.name = ['The name field is required.'];
+        else if (name.length > 50) errors.name = ['The name may not be greater than 50 characters.'];
+        else if (state.roles.some((role) => role.name.toLowerCase() === name.toLowerCase() && role !== existing)) errors.name = ['There is already a role with that name.'];
+        if (Object.keys(errors).length) throw validationError(errors);
+        const description = String(fields.description || '').trim().slice(0, 255) || null;
+        const permissions = permissionCodes().filter((code) => (fields.permissions || []).includes(code));
+        return { name, description, permissions };
+    }
+
+    function uniqueSlug(state, name) {
+        const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'role';
+        let slug = base;
+        for (let i = 2; state.roles.some((role) => role.slug === slug); i++) slug = `${base}-${i}`;
+        return slug;
     }
 
     function requireUser() {
@@ -247,7 +378,7 @@ window.Alcea = window.Alcea || {};
             if (!user || user.password !== password) {
                 throw validationError({ email: ['These credentials do not match our records.'] });
             }
-            localStorage.setItem(SESSION_KEY, JSON.stringify({ name: user.name, email: user.email }));
+            localStorage.setItem(SESSION_KEY, JSON.stringify({ email: user.email }));
             return { redirect: '/dashboard/' };
         },
 
@@ -264,9 +395,10 @@ window.Alcea = window.Alcea || {};
             if (Object.keys(errors).length) throw validationError(errors);
 
             // Demo only: kept in this browser, never sent anywhere.
-            state.users.push({ name: name.trim(), email: cleanEmail, password });
+            // Everyone starts as an Employee with no station, as in RegisterController.
+            state.users.push({ id: state.nextUserId++, name: name.trim(), email: cleanEmail, password, role_id: ROLE_IDS.employee, station: null });
             save(state);
-            localStorage.setItem(SESSION_KEY, JSON.stringify({ name: name.trim(), email: cleanEmail }));
+            localStorage.setItem(SESSION_KEY, JSON.stringify({ email: cleanEmail }));
             return { message: 'Welcome to Alcea!', redirect: '/dashboard/' };
         },
 
@@ -389,6 +521,92 @@ window.Alcea = window.Alcea || {};
                 expiring,
                 activity: { items: activity.items, meta: activity.meta },
             };
+        },
+
+        // ---------- Team & roles (Employer: roles.manage) ----------
+        async accessData() {
+            await wait();
+            requirePermission('roles.manage');
+            return accessSnapshot(load());
+        },
+
+        async createRole(fields) {
+            await wait();
+            requirePermission('roles.manage');
+            const state = load();
+            const clean = readRole(state, fields, null);
+            const role = { id: state.nextRoleId++, slug: uniqueSlug(state, clean.name), is_system: false, ...clean };
+            state.roles.push(role);
+            save(state);
+            return accessSnapshot(state, `Role "${role.name}" created.`);
+        },
+
+        async updateRole(id, fields) {
+            await wait();
+            requirePermission('roles.manage');
+            const state = load();
+            const role = state.roles.find((candidate) => candidate.id === Number(id));
+            if (!role) throw new ApiError('That role no longer exists.', 404);
+            const clean = readRole(state, fields, role);
+            if (role.slug === 'employer') {
+                role.description = clean.description ?? role.description;
+            } else {
+                if (!clean.permissions.includes('roles.manage') && rolePermissions(role).includes('roles.manage') && wouldLeaveNoManager(state, { roleId: role.id })) {
+                    throw refuse('Someone must keep "Manage roles". Give it to another role first.');
+                }
+                if (!role.is_system) role.name = clean.name;
+                role.description = clean.description;
+                role.permissions = clean.permissions;
+            }
+            save(state);
+            return accessSnapshot(state, `Role "${role.name}" saved.`);
+        },
+
+        async deleteRole(id) {
+            await wait();
+            requirePermission('roles.manage');
+            const state = load();
+            const role = state.roles.find((candidate) => candidate.id === Number(id));
+            if (!role) throw new ApiError('That role no longer exists.', 404);
+            if (role.is_system) throw refuse(`"${role.name}" is a built-in role and cannot be deleted.`);
+            const count = state.users.filter((user) => user.role_id === role.id).length;
+            if (count > 0) throw refuse(`Move the ${count} ${count === 1 ? 'person' : 'people'} with this role to another role first.`);
+            state.roles = state.roles.filter((candidate) => candidate !== role);
+            save(state);
+            return accessSnapshot(state, `Role "${role.name}" deleted.`);
+        },
+
+        async updateMember(id, fields) {
+            await wait();
+            requirePermission('roles.manage');
+            const state = load();
+            const user = state.users.find((candidate) => candidate.id === Number(id));
+            const role = state.roles.find((candidate) => candidate.id === Number(fields.role_id));
+            if (!user) throw new ApiError('That person no longer exists.', 404);
+            if (!role) throw validationError({ role_id: ['The selected role is invalid.'] });
+            const station = fields.station || null;
+            if (station && !rules().stations[station]) throw validationError({ station: ['The selected station is invalid.'] });
+            const isOwner = rolePermissions(state.roles.find((candidate) => candidate.id === user.role_id)).includes('roles.manage');
+            if (isOwner && !rolePermissions(role).includes('roles.manage') && wouldLeaveNoManager(state, { userId: user.id })) {
+                throw refuse(`${user.name} is the last person who can manage roles, so their role cannot change.`);
+            }
+            user.role_id = role.id;
+            user.station = station;
+            save(state);
+            return accessSnapshot(state, `${user.name} is now ${role.name} (${stationLabel(station)}).`);
+        },
+
+        async saveSettings(fields) {
+            await wait();
+            requirePermission('roles.manage');
+            const limit = Number(fields.approval_limit);
+            if (fields.approval_limit === '' || !Number.isFinite(limit) || limit < 0 || limit > 1000000) {
+                throw validationError({ approval_limit: ['Enter an amount between 0 and 1,000,000.'] });
+            }
+            const state = load();
+            state.settings.approval_limit = round2(limit);
+            save(state);
+            return accessSnapshot(state, 'Approval limit saved.');
         },
 
         /** Demo only: throw away every change and start again from the sample data. */

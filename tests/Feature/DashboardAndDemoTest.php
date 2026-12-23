@@ -19,7 +19,7 @@ class DashboardAndDemoTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertSame(17, Inventory::count());
-        $this->assertDatabaseHas('users', ['email' => 'demo@alcea.test']);
+        $this->assertDatabaseHas('users', ['email' => 'owner@alcea.test']);
 
         foreach (Inventory::with('actions')->get() as $item) {
             $this->assertEqualsWithDelta($item->quantity, $item->actions->sum('quantity_changed'), 0.001, $item->name);
@@ -29,9 +29,9 @@ class DashboardAndDemoTest extends TestCase
     public function test_dashboard_data(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $user = User::where('email', 'demo@alcea.test')->first();
+        $user = User::where('email', 'owner@alcea.test')->first();
 
-        $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Demo Barista');
+        $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Aisyah Rahman');
 
         $response = $this->actingAs($user)->getJson('/dashboard/data')->assertOk();
         $response->assertJsonPath('totals.items', 17)
@@ -47,7 +47,7 @@ class DashboardAndDemoTest extends TestCase
     public function test_dashboard_activity_keeps_deleted_item_names(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $user = User::where('email', 'demo@alcea.test')->first();
+        $user = User::where('email', 'owner@alcea.test')->first();
         $item = Inventory::where('name', 'Eggs')->first();
 
         $this->actingAs($user)->deleteJson("/inventory/{$item->id}")->assertOk();

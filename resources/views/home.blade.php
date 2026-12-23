@@ -12,15 +12,24 @@
                 <h1>Know what's on your shelves <span class="accent">before service starts.</span></h1>
                 <p class="lead mt-3">Alcea keeps every station's stock in one place: what you have, what to reorder,
                     what expires this week, and who moved what.</p>
-                <div class="d-flex flex-wrap gap-2 mt-4">
-                    <span data-show="out" class="d-inline-flex gap-2 flex-wrap">
-                        <button type="button" class="btn-alcea" data-fill-demo>Try the demo account</button>
-                        <button type="button" class="btn-alcea-outline" data-open="register-sheet">Create an account</button>
-                    </span>
-                    <a data-show="in" class="btn-alcea" href="{{ $alcea['links']['dashboard'] }}">Open dashboard</a>
-                    <a data-show="in" class="btn-alcea-outline" href="{{ $alcea['links']['inventory'] }}">Go to inventory</a>
+                <div class="d-flex flex-wrap gap-2 mt-4" data-show="in">
+                    <a class="btn-alcea" href="{{ $alcea['links']['dashboard'] }}">Open dashboard</a>
+                    <a class="btn-alcea-outline" href="{{ $alcea['links']['inventory'] }}">Go to inventory</a>
                 </div>
-                <p class="form-hint mt-3" data-show="out">Demo login: <code>demo@alcea.test</code> / <code>password</code></p>
+                {{-- One-click sample logins, one per role, so every step of every process can be tried. --}}
+                <div class="mt-4" data-show="out">
+                    <p class="small mb-2"><strong>Try it as any role.</strong> Raise a request as the barista, verify it as the bar Manager, approve it as the owner.</p>
+                    <div class="role-cards">
+                        @foreach ($sampleTeam as $member)
+                            <button type="button" class="role-card" data-login-as="{{ $member['email'] }}">
+                                <strong>{{ $member['label'] }}</strong>
+                                <span>{{ $member['name'] }}{{ $member['station'] ? ' · '.$member['station'] : '' }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                    <p class="form-hint mt-2 mb-0">Sample logins use the password <code>password</code>.
+                        Or <button type="button" class="btn btn-link p-0 align-baseline form-hint" data-open="register-sheet">create your own account</button> (you start as an Employee).</p>
+                </div>
             </div>
 
             <div class="col-lg-6">

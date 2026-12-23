@@ -2,15 +2,12 @@
 
 namespace Database\Seeders;
 
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    /**
-     * Seed the application's database.
-     * Roles go first: every user row points at a role (role_id defaults to 2, "employee").
-     */
     public function run(): void
     {
         $this->call([
@@ -18,10 +15,16 @@ class DatabaseSeeder extends Seeder
             InventoryTableSeeder::class,
         ]);
 
-        // Demo login shown on the home page. Local sample account only.
-        User::updateOrCreate(
-            ['email' => 'demo@alcea.test'],
-            ['name' => 'Demo Barista', 'password' => 'password', 'role_id' => 1],
-        );
+        // One sample login per role (listed on the home page). Local sample accounts only.
+        foreach (require __DIR__.'/data/team.php' as $member) {
+            $user = User::updateOrCreate(
+                ['email' => $member['email']],
+                ['name' => $member['name'], 'password' => 'password'],
+            );
+            $user->forceFill([
+                'role_id' => Role::where('slug', $member['role'])->value('id'),
+                'station' => $member['station'],
+            ])->save();
+        }
     }
 }

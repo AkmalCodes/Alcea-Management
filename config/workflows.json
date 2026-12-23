@@ -1,0 +1,148 @@
+{
+    "_about": "Shared rules for roles and approvals. Read by the PHP engine (app/Workflow) and by the demo's JavaScript engine (public/js/core/workflow-core.js). Change a rule here and both follow.",
+
+    "stations": {
+        "bar": "Bar",
+        "kitchen": "Kitchen",
+        "store": "Store"
+    },
+
+    "permissions": {
+        "stock.request": "Raise stock and item requests",
+        "stock.verify": "Verify stock and item requests for their station",
+        "stock.approve": "Give final approval on stock and item requests",
+        "asset.register": "Register new assets",
+        "asset.damage.report": "Report a damaged asset",
+        "asset.assess": "Assess damage and raise disposals for their station",
+        "asset.inspect": "Inspect and certify an asset before disposal",
+        "asset.approve": "Approve asset registration and disposal",
+        "asset.dispose.complete": "Record a completed disposal for their station",
+        "roles.manage": "Manage roles, team members and the approval limit"
+    },
+
+    "roles": {
+        "employer": {
+            "label": "Employer",
+            "description": "Café owner. Final approval on big or risky changes, appoints roles.",
+            "system": true,
+            "permissions": "*"
+        },
+        "employee": {
+            "label": "Employee",
+            "description": "Barista or chef. Raises requests and reports damage.",
+            "system": true,
+            "permissions": ["stock.request", "asset.damage.report"]
+        },
+        "manager": {
+            "label": "Manager",
+            "description": "Runs a station. Verifies requests and gives the final OK on small ones.",
+            "system": true,
+            "permissions": ["stock.request", "stock.verify", "asset.register", "asset.damage.report", "asset.assess", "asset.dispose.complete"]
+        },
+        "inspector": {
+            "label": "Inspector",
+            "description": "Example of a role added by the Employer: certifies an asset's condition before disposal.",
+            "system": false,
+            "permissions": ["asset.inspect"]
+        }
+    },
+
+    "self_rules": {
+        "skip": "If the requester may act on this step, it is done automatically (their own authority).",
+        "owner": "The requester may not act, except the owner (roles.manage), whose step is done automatically.",
+        "never": "The requester may never act on this step; someone else must.",
+        "allow": "The requester may act on this step."
+    },
+
+    "processes": {
+        "stock_in": {
+            "label": "Stock in",
+            "prefix": "SIN",
+            "subject": "item",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "over_limit", "self": "owner" }
+            ]
+        },
+        "stock_out": {
+            "label": "Stock out",
+            "prefix": "SOUT",
+            "subject": "item",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "over_limit", "self": "owner" }
+            ]
+        },
+        "stock_count": {
+            "label": "Stock count",
+            "prefix": "CNT",
+            "subject": "item",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "over_limit", "self": "owner" }
+            ]
+        },
+        "item_create": {
+            "label": "New item",
+            "prefix": "ITM",
+            "subject": "none",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "always", "self": "owner" }
+            ]
+        },
+        "item_update": {
+            "label": "Edit item",
+            "prefix": "EDT",
+            "subject": "item",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "over_limit", "self": "owner" }
+            ]
+        },
+        "item_delete": {
+            "label": "Delete item",
+            "prefix": "DEL",
+            "subject": "item",
+            "raise": "stock.request",
+            "steps": [
+                { "code": "verify", "label": "Verify", "permission": "stock.verify", "station": true, "when": "always", "self": "skip" },
+                { "code": "approve", "label": "Approve", "permission": "stock.approve", "station": false, "when": "always", "self": "owner" }
+            ]
+        },
+        "asset_register": {
+            "label": "Register asset",
+            "prefix": "AST",
+            "subject": "none",
+            "raise": "asset.register",
+            "steps": [
+                { "code": "approve", "label": "Approve", "permission": "asset.approve", "station": false, "when": "always", "self": "owner" }
+            ]
+        },
+        "asset_damage": {
+            "label": "Damage report",
+            "prefix": "DMG",
+            "subject": "asset",
+            "raise": "asset.damage.report",
+            "steps": [
+                { "code": "assess", "label": "Assess", "permission": "asset.assess", "station": true, "when": "always", "self": "allow" }
+            ]
+        },
+        "asset_disposal": {
+            "label": "Disposal",
+            "prefix": "DSP",
+            "subject": "asset",
+            "raise": "asset.assess",
+            "steps": [
+                { "code": "inspect", "label": "Inspect", "permission": "asset.inspect", "station": false, "when": "always", "self": "never" },
+                { "code": "approve", "label": "Approve", "permission": "asset.approve", "station": false, "when": "always", "self": "owner" },
+                { "code": "complete", "label": "Complete", "permission": "asset.dispose.complete", "station": true, "when": "always", "self": "allow" }
+            ]
+        }
+    }
+}

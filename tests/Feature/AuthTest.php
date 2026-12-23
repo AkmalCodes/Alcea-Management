@@ -19,7 +19,7 @@ class AuthTest extends TestCase
 
     public function test_home_page_is_public(): void
     {
-        $this->get('/')->assertOk()->assertSee('alcea coffee')->assertSee('demo@alcea.test');
+        $this->get('/')->assertOk()->assertSee('alcea coffee')->assertSee('owner@alcea.test');
     }
 
     public function test_guests_are_sent_to_the_login_pop_up(): void

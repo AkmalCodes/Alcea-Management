@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\User;
+use App\Models\Role;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -30,7 +31,18 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // Employee unless a test asks for another role (roles must be seeded first).
+            'role_id' => fn () => Role::where('slug', Role::EMPLOYEE)->value('id') ?? 2,
         ];
+    }
+
+    /** A user with the given role (slug from config/workflows.json) and station. */
+    public function role(string $slug, ?string $station = null): static
+    {
+        return $this->state(fn () => [
+            'role_id' => Role::where('slug', $slug)->value('id'),
+            'station' => $station,
+        ]);
     }
 
     /**
